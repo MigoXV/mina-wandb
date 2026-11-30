@@ -1,0 +1,32 @@
+[project]
+name = "mina-wandb"
+version = "0.1.0"
+description = "独立训练可视化服务"
+authors = [
+    {name = "migo",email = "1695587905@qq.com"}
+]
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "fastapi[standard]>=0.115,<1",
+    "typer>=0.15,<1",
+]
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.4"
+wandb = "0.28.0"
+
+[tool.poetry]
+packages = [{include = "mina_wandb", from = "src"}]
+
+[tool.poetry.scripts]
+mina-wandb = "mina_wandb.commands.app:app"
+
+[[tool.poetry.source]]
+name = "tuna"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+priority = "supplemental"
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
