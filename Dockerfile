@@ -1,17 +1,15 @@
-FROM node:24-bookworm AS frontend
+FROM registry.cn-hangzhou.aliyuncs.com/migo-dl/node:24-alpine-pnpm-builder AS frontend
 WORKDIR /src/web
-RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
 COPY src/web/package.json src/web/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY src/web ./
 RUN pnpm run build
 
-FROM python:3.10-slim-bookworm
-ENV POETRY_VIRTUALENVS_CREATE=false PYTHONUNBUFFERED=1
+FROM registry.cn-hangzhou.aliyuncs.com/migo-dl/python:3.10.18-poetry-0-4-1-aarch64
 WORKDIR /app
-RUN pip install --no-cache-dir poetry==2.4.1
+ENV POETRY_VIRTUALENVS_IN_PROJECT=true PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH"
 COPY pyproject.toml poetry.lock README.md ./
-RUN poetry install --only main --no-root --no-interaction
+RUN poetry env use /usr/local/bin/python3.10 && poetry install --only main --no-root --no-interaction
 COPY src/mina_wandb src/mina_wandb
 COPY --from=frontend /src/web/dist src/web/dist
 RUN poetry install --only-root --no-interaction
