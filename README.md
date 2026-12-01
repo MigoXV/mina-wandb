@@ -1,3 +1,79 @@
-# Mina 训练可视化
+# Mina W&B
 
-独立保存、查询和比较训练实验的标量指标。使用 Poetry 管理 Python 后端，使用 pnpm、React 和 Vite 构建浏览器界面。
+独立查看和比较训练实验的指标、日志、媒体与评估图表。使用 Poetry 管理 Python 后端，使用 pnpm、React 和 Vite 构建浏览器界面。
+
+## 界面设计
+
+[Mina Wandb · 训练可视化](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=2-52) 收录桌面白垣和苍渊、手机工作台及运行抽屉。画板共用双主题变量和可复用组件，曲线使用 Richiamo 运行的训练数据。
+
+[几何 Logo](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=9-67)包含白垣、苍渊、单色标志和 16、24、32 px 检查稿。[面板交互设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=9-75)覆盖工具栏、全屏、设置、告警与报告。
+
+桌面左侧通过眼睛图标切换运行的可见性，色点对应图表中逐运行曲线的颜色。右侧搜索并查看指标。顶栏、搜索控件和运行表头固定，运行列表和指标内容各自滚动。手机以单列呈现指标，从顶栏打开同一运行列表。同一主题内两栏及抽屉共用主背景，运行区域以细线区分。白垣使用石素，苍渊使用深渊。
+
+## Project 与 Run
+
+Mina 的「运行记录」通过训练曲线与运行比较按需使用同源 `/visual-engine/` 嵌入同一份前端。通过 Mina 访问时沿用当前登录会话，任务 Project 可按账号保存命名视图和默认项；复制的工作区链接保留 Mina 外框，分享链接仅展示发布时的快照。
+
+首页列出 Projects，可创建 Project、修改其说明和批量删除 Project。运行从所属工程打开与比较。Project 由 `entity/project` 标识。原有 Run 自动归入其历史 Project，Mina 提交时继续用训练任务 ID 作为 Project。点击运行名称打开 **Charts**、**Overview** 和 **Logs**。Overview 显示配置、指标摘要与登记信息，Logs 显示训练控制台输出。工作台默认显示项目内所有 Run，可通过眼睛按钮调整比较范围。同一 Run 在色点、图例、曲线和分享页使用相同的数据色，切换主题时使用对应的深浅版本。
+
+独立项目目录与 Project 工作台共用 Mina W&B 品牌顶栏。目录使用自身的 Project 和 Run 数据，显示运行数及最近运行。项目较多时，仅记录区滚动，标题、搜索筛选及页脚常驻。目录支持按工程名或 `entity/project` 搜索、收藏、行内管理、批量删除及复制工作台链接。收藏保存在当前浏览器，目录的搜索和筛选在同一标签页恢复。嵌入 Mina 时，Projects 入口回到宿主的统一训练工程目录。
+
+工程目录、Run 状态和训练曲线会在服务收到更新后自动同步。每个标签页共用一条 SSE 连接，断开时每 4 秒补查，重连后重新对齐数据。
+
+Charts 使用上报字段最后一个 `/` 前的完整前缀作为分区名，例如 `eval_set/validation/loss` 对应 `eval_set/validation`。标量、媒体和表格共用这条规则。没有 `/` 的字段直接使用原名。
+
+Project 工作台汇总可见 Run 上报的所有面板。相同字段的标量曲线按 Run 配色叠加，同名且同类型的媒体和表格在一张卡片内比较。步次可以逐 Run 选择，报告和面板分享会保存各 Run 的独立样本。
+
+[查看 Projects 目录设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=105-650) · [查看 Project 工作台设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=15-129) · [查看 Run 详情设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=15-175)
+
+## 面板、告警与报告
+
+面板右上角可创建指标阈值告警、全屏查看、打开设置或展开操作菜单。全屏保留运行列表，支持切换相邻面板及按 Escape 返回。设置实时预览数据、分组、显示和表达式。菜单支持曲线摘要、添加到报告、复制面板链接、下载 CSV／SVG／PNG、复制、移动和删除面板。CSV 包含原始数据点，SVG 和 PNG 使用当前图表设置。
+
+独立工作台的面板布局、报告草稿和阈值规则保存在当前浏览器。重新打开工作台时，告警按上报偏移补查新指标。生成的分享链接固定当时的运行、面板参数和指标数据，可用其他浏览器打开。
+
+## 本地使用
+
+使用 Python 3.10、Poetry、Node.js 和 pnpm。首次执行：
+
+```bash
+poetry env use python3.10
+poetry install
+pnpm --dir src/web install --frozen-lockfile
+pnpm --dir src/web run build
+```
+
+通过环境变量提供 `MINA_WANDB_SECRET`（至少 32 字符）和
+`MINA_WANDB_ADMIN_KEY`（至少 24 字符）。后者用于登记运行。
+`poetry run mina-wandb serve` 在 `127.0.0.1:18013` 启动后端与网页。
+可用 `MINA_WANDB_DB` 配置 SQLite 文件，默认 `data-bin/experiments.sqlite3`。
+VS Code 后端调试会自动构建前端。部署在共享环境时对读写入口使用独立网络，
+浏览器远程访问通过 HTTPS 转发。
+
+当前开发环境直接运行 `poetry run mina-wandb serve --host 0.0.0.0 --port 18013`。
+开发进程使用 `data-bin/experiments.sqlite3` 保存训练指标，内网可通过宿主机 IP
+与端口 `18013` 打开独立工作台。Mina 后端通过回环地址读取指标，训练容器通过其网络的宿主机网关写入。
+
+嵌入 Mina 时沿用宿主顶栏与主题。运行详情的「工作台操作」提供 Project 导航、个人视图及复制 Run 链接。比较工作区在图表工具区提供 Projects 和报告入口，手机可打开运行列表。
+
+## API 与 W&B SDK
+
+先以管理 Bearer 凭据调用 `POST /api/v1/runs`，提交 `id`、`project`、
+可选 `entity`（默认 `mina`）与显示名 `name`。登记幂等，返回该 Run
+的 `api_key`。在训练环境安装 `wandb==0.28.0`，为官方 SDK 设置
+`WANDB_BASE_URL`、`WANDB_API_KEY`、`WANDB_ENTITY`、`WANDB_PROJECT`
+及 `WANDB_RUN_ID`，然后正常调用 `wandb.init()`、`run.log()`、
+`run.finish()`。设置日志及产物目的地需遵循各训练环境自己的归档契约。
+同一 `entity/project` 下登记多个 Run 时，服务复用已有 Project。SDK 日志中的 Project 与 Run 链接可直接打开网页。[查看已实现的 SDK 可视化与兼容范围](docs/sdk-visualizations.md)
+
+`GET /api/v1/runs`、`/api/v1/runs/{id}`、`/metrics` 和
+`/series` 提供无需凭据的只读查询。
+Run 列表可同时使用 `entity` 和 `project` 查询参数限定归属。
+Project 目录使用 `GET /api/v1/projects`，支持 `search`、`cursor` 和 `limit`。
+`POST /api/v1/projects` 创建 Project，接受 `entity`（默认 `mina`）、`project` 和可选的 `description`。工程名即 `project`，允许 1–128 个英文字母、数字、下划线或短横线，同一 Entity 中不得重名。
+`GET /api/v1/projects/{entity}/{project}` 查询详情，`PUT` 同一路径更新 `description`。读接口的兼容字段 `name` 等于 `project`。这些 Project 操作无需凭据。
+`series` 请求需要 `metric`，可选 `start_step`、`end_step`、
+`cursor` 和 `limit`。返回的 `next_cursor` 为下一页游标。
+`GET /api/v1/events` 为浏览器提供 `sync`、`projects` 和 `run` 通知，实际数据仍由上述查询接口返回。当前单进程服务在提交写入后发布通知。反向代理应关闭此路径的响应缓冲，并允许 SSE 长连接。
+`POST /api/v1/shares` 创建面板或报告快照，接收 `kind`、`title`、运行 ID 列表 `runs` 和 `panels`，返回查看路径。每份快照最多保存 50,000 个数据点。`GET /api/v1/shares/{share_id}` 读取固定快照，持有链接即可访问。可视化接口使用 `/api/v1/runs/{id}/visuals`、`/visual-samples`、`/visual-table`、`/visual-asset` 和 `/logs`。
+`poetry run pytest` 包括真实官方 SDK 的网络写入测试。

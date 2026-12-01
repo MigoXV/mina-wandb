@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <style>
+    .ink { fill: #252A2A }
+    .accent { fill: #637774 }
+    @media (prefers-color-scheme: dark) {
+      .ink { fill: #E7EEF4 }
+      .accent { fill: #9FC4E2 }
+    }
+  </style>
+  <path class="ink" d="M12 50h32v32H12z"/>
+  <path class="accent" d="M38 12h32v32H38z"/>
+  <circle class="ink" cx="82" cy="18" r="6"/>
+</svg>

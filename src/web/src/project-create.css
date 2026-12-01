@@ -1,0 +1,68 @@
+.workspace-dialog.project-create-drawer {
+  position: fixed;
+  inset-block: 0;
+  inset-inline: auto 0;
+  inline-size: min(480px, 100%);
+  block-size: 100dvh;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  border-radius: 0;
+  overflow: hidden;
+}
+.project-create-drawer::backdrop { background: color-mix(in srgb, var(--av-abyss) 26%, transparent); }
+
+.project-create-drawer[open], .project-create-form {
+  display: grid;
+  min-block-size: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.project-create-form { grid-template-rows: minmax(0, 1fr) auto; }
+
+.workspace-dialog.project-create-drawer > header { padding: 16px 24px; }
+.workspace-dialog.project-create-drawer > header h2 { font-size: 20px; font-weight: 600; }
+.project-create-drawer > header > button { inline-size: 40px; min-block-size: 40px; }
+
+.project-create-fields {
+  display: grid;
+  align-content: start;
+  gap: 24px;
+  padding: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 24px;
+}
+.project-create-field { display: grid; gap: 8px; }
+.project-create-field label, .project-create-scope dt { font-weight: 600; }
+.project-create-field input { min-inline-size: 0; min-block-size: var(--av-control-h); background: var(--bg-primary); }
+.project-create-field input::placeholder { color: var(--text-secondary); opacity: 1; }
+.project-create-field [aria-invalid="true"] { border-color: var(--av-danger); }
+.project-create-drawer textarea { resize: vertical; }
+.project-create-hint, .project-create-error { color: var(--text-secondary); font-size: 13px; font-weight: 400; line-height: 1.5; }
+.project-create-error { color: var(--text-primary); }
+
+.project-create-scope {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 0;
+  border-block: 1px solid var(--border);
+}
+.project-create-scope dd { margin: 0; color: var(--text-secondary); }
+
+.project-create-footer {
+  display: grid;
+  gap: 8px;
+  padding: 16px 24px max(16px, env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--border);
+}
+.project-create-footer button { min-block-size: var(--av-control-h); border-radius: var(--av-radius-md); }
+
+@media (max-width: 540px) {
+  .workspace-dialog.project-create-drawer { inline-size: 100%; border-inline-start: 0; }
+  .workspace-dialog.project-create-drawer > header, .project-create-fields, .project-create-footer { padding-inline: 16px; }
+}

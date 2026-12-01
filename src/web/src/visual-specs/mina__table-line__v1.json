@@ -1,0 +1,8 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "mark": "line",
+  "encoding": {
+    "x": { "field": "x", "type": "quantitative", "axis": { "tickCount": 5 } },
+    "y": { "field": "y", "type": "quantitative", "axis": { "tickCount": 5 } }
+  }
+}
