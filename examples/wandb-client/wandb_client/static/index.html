@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="vallum">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>W&amp;B 服务测试</title>
+  <link rel="icon" type="image/svg+xml" href="/static/mina-wandb.svg">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="shell top-inner">
+      <h1><svg class="workspace-mark" width="26" height="26" viewBox="0 0 96 96" aria-hidden="true">
+        <path d="M12 50h32v32H12z" fill="var(--text-primary)"></path>
+        <path d="M38 12h32v32H38z" fill="var(--workspace-mark-accent)"></path>
+        <circle cx="82" cy="18" r="6" fill="var(--text-primary)"></circle>
+      </svg>W&amp;B 服务测试</h1>
+      <button type="button" id="theme">切换苍渊</button>
+    </div>
+  </header>
+  <nav class="shell test-views" aria-label="测试方式">
+    <button type="button" id="show-checks" aria-controls="checks-view" aria-pressed="true">自动检查</button>
+    <button type="button" id="show-manual" aria-controls="manual-view" aria-pressed="false">手动上报</button>
+  </nav>
+  <main class="shell">
+  <div class="workspace" id="checks-view" tabindex="0" aria-label="自动检查内容">
+    <section class="setup" tabindex="0" aria-labelledby="setup-heading">
+      <h2 id="setup-heading">测试设置</h2>
+      <dl class="target">
+        <dt>目标服务</dt>
+        <dd><code id="target">正在读取…</code></dd>
+      </dl>
+      <form id="settings">
+        <fieldset id="parameters" disabled>
+          <div class="samples">
+            <label for="test-project-name">Project 名称</label>
+            <input id="test-project-name" type="text" maxlength="128" pattern="[A-Za-z0-9_\-]+" placeholder="留空自动生成">
+            <label for="test-interval">SDK 上报间隔（秒）</label>
+            <input id="test-interval" name="interval" type="number" min="0" max="60" step="0.1" value="3" required>
+            <label for="test-steps">上报步数</label>
+            <input id="test-steps" name="steps" type="number" min="1" max="1000" step="1" value="100" required>
+          </div>
+          <p id="mode-note" class="hint"></p>
+        </fieldset>
+        <button id="submit" class="primary" disabled>运行测试</button>
+      </form>
+    </section>
+    <section class="output" tabindex="0" aria-labelledby="result-heading">
+      <h2 id="result-heading">检查结果</h2>
+      <p id="status" role="status">运行测试后查看各项断言。</p>
+      <section id="live-section" class="group" hidden>
+        <h3>SDK 上报记录</h3>
+        <p class="hint">显示已提交给 SDK 的数据。</p>
+        <div class="live-table-wrap" tabindex="0" aria-label="SDK 上报记录">
+          <table class="live-table">
+            <thead><tr><th scope="col">步数</th><th scope="col">训练损失</th><th scope="col">评估分数</th></tr></thead>
+            <tbody id="live-samples"></tbody>
+          </table>
+        </div>
+      </section>
+      <div id="results"></div>
+    </section>
+  </div>
+  <div class="workspace" id="manual-view" tabindex="0" aria-label="手动上报内容" hidden>
+    <section class="setup" tabindex="0" aria-labelledby="manual-heading">
+      <h2 id="manual-heading">手动上报</h2>
+      <p class="hint" id="manual-target"></p>
+      <p class="hint">开始后在指定 Project 下创建新 Run。每次上报在该 Run 中写入一步仿真数据。</p>
+      <div class="samples">
+        <label for="manual-project-name">Project 名称</label>
+        <input id="manual-project-name" type="text" maxlength="128" pattern="[A-Za-z0-9_\-]+" placeholder="留空自动生成">
+        <label for="manual-step-increment">每次上报步长</label>
+        <input id="manual-step-increment" type="number" min="1" max="9007199254740991" step="1" value="1" required>
+      </div>
+      <div class="manual-actions">
+        <button type="button" id="manual-start" class="primary" disabled>开始</button>
+        <button type="button" id="manual-log" class="primary" hidden>上报日志</button>
+        <button type="button" id="manual-finish" hidden>结束</button>
+      </div>
+    </section>
+    <section class="output" tabindex="0" aria-labelledby="manual-result-heading">
+      <h2 id="manual-result-heading">上报记录</h2>
+      <p id="manual-status" class="hint" role="status">正在读取当前 Run…</p>
+      <ul id="manual-links" class="artifacts"></ul>
+      <section id="manual-sample" class="group" hidden>
+        <h3>最近一条日志</h3>
+        <dl id="manual-metrics" class="manual-metrics"></dl>
+      </section>
+    </section>
+  </div>
+  </main>
+</body>
+</html>

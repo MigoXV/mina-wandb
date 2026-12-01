@@ -11,11 +11,14 @@
       "envFile": "${workspaceFolder}/.env",
       "preLaunchTask": "web: build",
       "args": [
-        "mina_wandb.web.app:app",
+        "mina_wandb.web.app:create_app",
+        "--factory",
         "--host",
         "127.0.0.1",
         "--port",
-        "8000"
+        "18013",
+        "--timeout-graceful-shutdown",
+        "5"
       ]
     }
   ]
