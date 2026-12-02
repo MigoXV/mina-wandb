@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 import { runColor } from "./charts/colors";
-import { barHoverCursor } from "./charts/appearance";
+import { barHoverCursor, lineStrokeWidth } from "./charts/appearance";
 import { asObject, number, type TableData, type VisualDefinition } from "./run-visual-data";
 
 export function Histogram({ value }: { value: unknown }) {
@@ -121,8 +121,11 @@ export function TableChart({ table, definition }: { table: TableData; definition
     {bar ? <BarChart data={points}>{common}<Bar dataKey="y" name={table.columns[yIndex]} fill="var(--accent-strong)" isAnimationActive={false} /></BarChart>
       : scatter ? <ScatterChart>{common}{names.map(name => <Scatter key={name} name={name || table.columns[yIndex]} data={points.filter(point => point.group === name)}
         fill={runColor(name)} isAnimationActive={false} />)}</ScatterChart>
-      : <LineChart data={projected}>{common}{names.some(Boolean) && <Legend />}{names.map((name, index) => <Line key={name}
-        name={name || table.columns[yIndex]} dataKey={"line-" + index} dot={projected.length === 1} connectNulls
-        stroke={runColor(name)} isAnimationActive={false} />)}</LineChart>}
+      : <LineChart data={projected}>{common}{names.some(Boolean) && <Legend />}{names.map((name, index) => {
+        const dataKey = "line-" + index;
+        const singlePoint = projected.filter(row => typeof row[dataKey] === "number").length === 1;
+        return <Line key={name} name={name || table.columns[yIndex]} dataKey={dataKey} dot={singlePoint} connectNulls
+          stroke={runColor(name)} strokeWidth={lineStrokeWidth} isAnimationActive={false} />;
+      })}</LineChart>}
   </ResponsiveContainer></div>;
 }

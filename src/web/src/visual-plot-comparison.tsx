@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 import { runColor } from "./charts/colors";
-import { barHoverCursor } from "./charts/appearance";
+import { barHoverCursor, lineStrokeWidth } from "./charts/appearance";
 import { sameBinEdges, VisualPlotRegistry, type ComparisonPlot } from "./visual-plot-data";
 
 export type PlottedRun = { id: string; name: string; plot: ComparisonPlot; step: number };
@@ -12,7 +12,6 @@ export function VisualPlotContribution({ run, plot, step, download }: { run: str
   return null;
 }
 
-const dashes = [undefined, "6 3", "2 3", "9 3 2 3", "9 5"];
 const axisTick = { fill: "var(--text-secondary)", fontSize: 11 };
 const compactNumber = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 4 });
 
@@ -149,21 +148,25 @@ export function VisualPlotComparison({ runs }: { runs: PlottedRun[] }) {
               <div><span>{yLabel}</span><span>{point.y}</span></div>
             </div>;
           }} />
-          {series.map(({ run, group, points }) => <Scatter key={`${run.id}:${group}`} data={points}
-            name={group ? `${runLabel(run)} · ${group}` : runLabel(run)} fill={runColor(run.id)}
-            line={first.kind === "line" || stepped ? { stroke: runColor(run.id), strokeWidth: 2,
-              strokeDasharray: dashes[groups.indexOf(group) % dashes.length] } : false}
-            shape={first.kind === "line" || stepped ? ({ cx, cy, payload }) => stepped && !payload?.middle
-              ? <g /> : <circle cx={cx} cy={cy} r={2} fill={runColor(run.id)} /> : "circle"}
-            isAnimationActive={false} />)}
+          {series.map(({ run, group, points }) => {
+            const color = runColor(run.id);
+            const connected = first.kind === "line" || stepped;
+            return <Scatter key={`${run.id}:${group}`} data={points}
+              name={group ? `${runLabel(run)} · ${group}` : runLabel(run)} fill={color}
+              line={connected ? { stroke: color, strokeWidth: stepped ? 2 : lineStrokeWidth } : false}
+              lineJointType="linear"
+              shape={connected ? ({ cx, cy, payload }) => {
+                if (stepped && !payload?.middle) return <g />;
+                // Keep the hover hit area for samples on the line.
+                const fill = stepped || points.length === 1 ? color : "transparent";
+                return <circle cx={cx} cy={cy} r={2} fill={fill} />;
+              } : "circle"} isAnimationActive={false} />;
+          })}
         </ScatterChart>}
       </ResponsiveContainer>
     </div>
-    {first.kind === "line" && groups.some(Boolean) && <ul className="comparison-line-legend" aria-label="线型">
-      {groups.filter(Boolean).map(group => <li key={group}>
-        <svg width="18" height="8" aria-hidden="true"><path d="M1 4H17" stroke="currentColor" strokeWidth="2"
-          strokeDasharray={dashes[groups.indexOf(group) % dashes.length]} /></svg>{group}
-      </li>)}
+    {first.kind === "line" && groups.some(Boolean) && <ul className="comparison-line-legend" aria-label="曲线序列">
+      {groups.filter(Boolean).map(group => <li key={group}>{group}</li>)}
     </ul>}
   </div>;
 }

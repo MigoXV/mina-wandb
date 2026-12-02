@@ -12,15 +12,17 @@ dependencies = [
     "typer>=0.15,<1",
 ]
 
-[tool.poetry.group.dev.dependencies]
-pytest = "^8.4"
-wandb = "0.28.0"
-numpy = ">=1.26,<2.3"
-pandas = ">=2.2,<3"
-scikit-learn = ">=1.5,<1.8"
-pillow = ">=10,<13"
-plotly = ">=5.18,<7"
-bokeh = ">=3.9,<4"
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.4,<9",
+    "wandb==0.28.0",
+    "numpy>=1.26,<2.3",
+    "pandas>=2.2,<3",
+    "scikit-learn>=1.5,<1.8",
+    "pillow>=10,<13",
+    "plotly>=5.18,<7",
+    "bokeh>=3.9,<4",
+]
 
 [tool.poetry]
 packages = [{include = "mina_wandb", from = "src"}]
@@ -31,7 +33,7 @@ mina-wandb = "mina_wandb.commands.app:app"
 [[tool.poetry.source]]
 name = "tuna"
 url = "https://pypi.tuna.tsinghua.edu.cn/simple"
-priority = "supplemental"
+priority = "primary"
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]

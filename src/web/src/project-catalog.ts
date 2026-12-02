@@ -4,6 +4,17 @@ import { watchLive } from "./live";
 import { projectPath } from "./navigation";
 
 export const catalogSearchKey = "mina-wandb:project-search";
+export const catalogSortKey = "mina-wandb:project-sort";
+export const projectSortFields = [["name", "项目名称"], ["run_count", "运行数"], ["last_run_at", "最近运行"]] as const;
+export type ProjectSort = { field: typeof projectSortFields[number][0]; direction: "asc" | "desc" };
+const defaultSort: ProjectSort = { field: "last_run_at", direction: "desc" };
+
+export function readProjectSort(value: string): ProjectSort {
+  const [field, direction] = value.split(":");
+  const match = projectSortFields.find(([key]) => key === field);
+  if (match && (direction === "asc" || direction === "desc")) return { field: match[0], direction };
+  return defaultSort;
+}
 
 export function useProjectSummary() {
   const [summary, setSummary] = useState<ProjectSummary>();
@@ -39,8 +50,8 @@ export function storeCatalogSetting(key: string, value: string) {
   catch { /* The current tab remains usable without session storage. */ }
 }
 
-function getProjects(search: string, signal: AbortSignal, cursor?: string) {
-  const query = new URLSearchParams({ search });
+function getProjects(search: string, sort: ProjectSort, signal: AbortSignal, cursor?: string) {
+  const query = new URLSearchParams({ search, sort: sort.field, direction: sort.direction });
   if (cursor) query.set("cursor", cursor);
   return api<Page<Project>>("/projects?" + query, { signal });
 }
@@ -52,6 +63,33 @@ export function catalogProjectKey(project: ProjectKey) {
 function matchesProject(project: Project, search: string) {
   const normalized = search.toLowerCase();
   return project.name.toLowerCase().includes(normalized) || catalogProjectKey(project).toLowerCase().includes(normalized);
+}
+
+function compare<T extends string | number | bigint>(left: T, right: T) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function projectTime(timestamp: string | null) {
+  if (!timestamp) return null;
+  const value = Date.parse(timestamp);
+  if (!Number.isFinite(value)) return null;
+  const fraction = /\.\d{3}(\d{1,3})/.exec(timestamp)?.[1] ?? "";
+  return BigInt(value) * 1000n + BigInt(fraction.padEnd(3, "0"));
+}
+
+function compareProjects(left: Project, right: Project, sort: ProjectSort) {
+  let order;
+  if (sort.field === "last_run_at") {
+    const a = projectTime(left.last_run_at), b = projectTime(right.last_run_at);
+    if ((a === null) !== (b === null)) return a === null ? 1 : -1;
+    order = compare(a ?? 0n, b ?? 0n);
+  } else if (sort.field === "run_count") {
+    order = compare(left.run_count, right.run_count);
+  } else {
+    order = compare(left.name.toLowerCase(), right.name.toLowerCase());
+  }
+  return (sort.direction === "asc" ? order : -order) ||
+    compare(left.entity, right.entity) || compare(left.project, right.project);
 }
 
 export async function getProjectsByKey(keys: string[], signal: AbortSignal): Promise<Page<Project>> {
@@ -74,11 +112,12 @@ export async function getProjectsByKey(keys: string[], signal: AbortSignal): Pro
 
 type Result = { key: string; page?: Page<Project>; error?: string };
 
-export function useProjectCatalog(search: string, favoriteKeys: string[] | null) {
+export function useProjectCatalog(search: string, favoriteKeys: string[] | null, sort: ProjectSort) {
   const actions = useRef<{ more: () => void; refresh: () => void }>(null);
   const favoriteQuery = favoriteKeys === null ? null : JSON.stringify([...favoriteKeys].sort());
   const serverSearch = favoriteQuery === null ? search : "";
-  const key = JSON.stringify([serverSearch, favoriteQuery]);
+  const { field, direction } = favoriteQuery === null ? sort : defaultSort;
+  const key = JSON.stringify([serverSearch, favoriteQuery, favoriteQuery === null ? [field, direction] : null]);
   const [result, setResult] = useState<Result>();
   const [pagination, setPagination] = useState<string>();
   const current = result?.key === key ? result : undefined;
@@ -93,7 +132,7 @@ export function useProjectCatalog(search: string, favoriteKeys: string[] | null)
       const requested = depth;
       try {
         const page = favoriteSet === null
-          ? await loadPages(cursor => getProjects(serverSearch, signal, cursor), requested)
+          ? await loadPages(cursor => getProjects(serverSearch, { field, direction }, signal, cursor), requested)
           : await getProjectsByKey([...favoriteSet], signal);
         if (!signal.aborted) setResult({ key, page });
       } catch (cause) {
@@ -125,11 +164,13 @@ export function useProjectCatalog(search: string, favoriteKeys: string[] | null)
       actions.current = null;
       if (loadingMore) setPagination(previous => previous === key ? undefined : previous);
     };
-  }, [key, favoriteQuery, serverSearch]);
+  }, [key, favoriteQuery, serverSearch, field, direction]);
 
   const page = current?.page;
   return {
-    page: page && favoriteQuery !== null ? { ...page, items: page.items.filter(project => matchesProject(project, search)) } : page,
+    page: page && favoriteQuery !== null ? {
+      ...page, items: page.items.filter(project => matchesProject(project, search)).sort((left, right) => compareProjects(left, right, sort)),
+    } : page,
     error: current?.error, loadingMore: pagination === key,
     more: () => { if (!current?.error && page?.next_cursor) actions.current?.more(); },
     retry: () => actions.current?.refresh(),

@@ -5,9 +5,10 @@ import { api, type Project } from "./api";
 import { VisualIcon } from "./charts/icon";
 import { WorkspaceMark } from "./charts/logo";
 import { Modal } from "./dialogs";
-import { navigate, projectHref, projectPath, runHref } from "./navigation";
+import { navigate, projectHref, projectPath } from "./navigation";
 import { watchLive } from "./live";
-import { catalogProjectKey, catalogSearchKey, getProjectsByKey, readCatalogSetting, storeCatalogSetting, useProjectCatalog, useProjectSummary } from "./project-catalog";
+import { catalogProjectKey, catalogSearchKey, catalogSortKey, getProjectsByKey, projectSortFields, readCatalogSetting,
+  readProjectSort, storeCatalogSetting, useProjectCatalog, useProjectSummary, type ProjectSort } from "./project-catalog";
 import { ProjectCreateDrawer } from "./project-create";
 import { tryCopy } from "./report-data";
 import { ShareLink } from "./reports";
@@ -73,21 +74,12 @@ function projectRunTime(timestamp: string | null, now: number) {
 
 function DirectoryOverview() {
   const { summary, error } = useProjectSummary();
-  const recent = summary?.recent_run;
   const counts = summary
     ? `${numberFormat.format(summary.project_count)} 个项目 · ${numberFormat.format(summary.run_count)} 次运行`
     : error ? "暂时无法读取项目概况" : "正在读取项目概况…";
   return <section className="directory-overview" aria-labelledby="directory-overview-title">
-    <div className="directory-overview-heading">
-      <h1 id="directory-overview-title">训练可视化</h1>
-      <p role="status">{counts}</p>
-    </div>
-    {recent && <div className="directory-recent-run">
-      <WorkspaceLink href={runHref(recent.id, projectHref(recent))} title={recent.name}>
-        <span className="directory-recent-label">最近运行</span>
-        <span className="directory-recent-name"><span>{recent.name}</span><span aria-hidden="true">↗</span></span>
-      </WorkspaceLink>
-    </div>}
+    <h1 id="directory-overview-title">训练可视化</h1>
+    <p role="status">{counts}</p>
   </section>;
 }
 
@@ -95,6 +87,7 @@ export function ProjectDirectory({ themeControl }: { themeControl: ReactNode }) 
   const permissions = useContext(ProjectPermissions);
   const [search, setSearch] = useState(() => readCatalogSetting(catalogSearchKey));
   const [favoritesOnly, setFavoritesOnly] = useState(() => readCatalogSetting(favoriteFilterKey) === "true");
+  const [sort, setSort] = useState(() => readProjectSort(readCatalogSetting(catalogSortKey)));
   const [favorites, setFavorites] = usePreference<string[]>("project-favorites", []);
   const [dialog, setDialog] = useState<ProjectDialog>();
   const [feedback, setFeedback] = useState("");
@@ -111,8 +104,8 @@ export function ProjectDirectory({ themeControl }: { themeControl: ReactNode }) 
   }, []);
   useEffect(() => {
     if (records.current) records.current.scrollTop = 0;
-  }, [term, favoritesOnly]);
-  const { page, error, loadingMore, more, retry } = useProjectCatalog(term, favoritesOnly ? favorites : null);
+  }, [term, favoritesOnly, sort]);
+  const { page, error, loadingMore, more, retry } = useProjectCatalog(term, favoritesOnly ? favorites : null, sort);
 
   const checkSelectedProjects = useEffectEvent(async (signal: AbortSignal, changed?: Set<string>) => {
     const keys = [...new Set([...Object.keys(selected),
@@ -147,6 +140,11 @@ export function ProjectDirectory({ themeControl }: { themeControl: ReactNode }) 
   function updateSearch(value: string) {
     setSearch(value);
     storeCatalogSetting(catalogSearchKey, value);
+  }
+
+  function updateSort(next: ProjectSort) {
+    setSort(next);
+    storeCatalogSetting(catalogSortKey, `${next.field}:${next.direction}`);
   }
 
   function toggleFavorite(key: string) {
@@ -205,6 +203,15 @@ export function ProjectDirectory({ themeControl }: { themeControl: ReactNode }) 
                     storeCatalogSetting(favoriteFilterKey, String(only));
                   }}>{label}</button>
                 ))}
+                <select className="catalog-sort" aria-label="项目排序" value={`${sort.field}:${sort.direction}`}
+                  onChange={event => updateSort(readProjectSort(event.target.value))}>
+                  <option value="last_run_at:desc">最近运行 · 从新到旧</option>
+                  <option value="last_run_at:asc">最近运行 · 从旧到新</option>
+                  <option value="name:asc">项目名称 · A–Z</option>
+                  <option value="name:desc">项目名称 · Z–A</option>
+                  <option value="run_count:desc">运行数 · 从多到少</option>
+                  <option value="run_count:asc">运行数 · 从少到多</option>
+                </select>
               </div>
               <label className="search-control"><VisualIcon name="search" />
                 <input type="search" aria-label={embedded ? "搜索 Project" : "搜索项目"} placeholder={embedded ? "搜索 Project" : "搜索项目"} maxLength={200}
@@ -227,8 +234,19 @@ export function ProjectDirectory({ themeControl }: { themeControl: ReactNode }) 
             <div ref={embedded ? records : undefined} className="catalog-records" role={embedded ? "region" : undefined}
               aria-label={embedded ? "项目记录" : undefined} tabIndex={embedded ? 0 : undefined}>
             <table className="directory-table" aria-label="Projects">
-              <thead><tr>{managing && <th scope="col" className="directory-select"><span className="sr-only">选择</span></th>}<th scope="col" className="directory-name">{embedded ? "Project" : "项目名称"}</th>
-                <th scope="col" className="directory-count">运行数</th><th scope="col" className="directory-date">最近运行</th>
+              <thead><tr>{managing && <th scope="col" className="directory-select"><span className="sr-only">选择</span></th>}
+                {projectSortFields.map(([field, label], index) => {
+                  const active = sort.field === field;
+                  const direction = active ? (sort.direction === "asc" ? "desc" : "asc") : field === "name" ? "asc" : "desc";
+                  const order = active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined;
+                  const name = field === "name" && embedded ? "Project" : label;
+                  return <th key={field} scope="col" aria-label={name} aria-sort={order}
+                    className={["directory-name", "directory-count", "directory-date"][index]}>
+                    <button type="button" className="catalog-sort-heading" onClick={() => updateSort({ field, direction })}>
+                      {name}{active && <VisualIcon name="chevron" size={14} />}
+                    </button>
+                  </th>;
+                })}
                 <th scope="col" className="directory-actions-heading"><span className="sr-only">操作</span></th></tr></thead>
               <tbody>{page?.items.map(project => {
                 const key = catalogProjectKey(project);

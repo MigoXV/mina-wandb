@@ -19,3 +19,4 @@ export function watchChartPalette(host: HTMLElement, update: (palette: ReturnTyp
 }
 
 export const barHoverCursor = { fill: "color-mix(in srgb, var(--accent) 12%, transparent)" };
+export const lineStrokeWidth = 1.5;

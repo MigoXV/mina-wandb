@@ -15,28 +15,8 @@ html:has(> body > #root > .directory-app-header),
 body:has(> #root > .directory-app-header) { overflow: visible; }
 #root:has(> .directory-app-header) { display: block; height: auto; min-height: 100dvh; overflow: visible; }
 .project-catalog-shell:not([data-embedded]) .project-directory { padding-block-start: 32px; }
-.workspace-header.directory-app-header { border-bottom: 0; }
-.directory-app-header > button {
-  border-color: transparent; background: transparent; color: var(--text-secondary); font-size: 13px;
-}
-.directory-app-header > button:hover { background: var(--hover); color: var(--text-primary); }
-.directory-overview {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 40%);
-  align-items: end; gap: 16px; flex: none;
-}
 .directory-overview h1 { font-size: 52px; font-weight: 500; line-height: 1.24; }
-.directory-overview-heading p { margin-block-start: 12px; font-size: 15px; color: var(--text-secondary); }
-.directory-recent-run {
-  display: flex; justify-content: flex-end;
-}
-.directory-recent-run a {
-  display: inline-flex; align-items: baseline; gap: 14px; min-width: 0; padding: 2px 8px 3px 0;
-  color: var(--text-primary); font-size: 15px; text-decoration: none;
-}
-.directory-recent-label { flex: none; color: var(--text-secondary); font-size: 14px; }
-.directory-recent-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; text-decoration: underline; text-underline-offset: 3px; }
-.directory-recent-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.directory-recent-name > span:last-child { flex: none; }
+.directory-overview p { margin-block-start: 12px; font-size: 15px; color: var(--text-secondary); }
 .catalog-mobile-meta { display: none; }
 .project-catalog-shell .directory-heading { min-height: 48px; }
 .project-catalog-shell .directory-heading h2 { font-size: 30px; font-weight: 500; }
@@ -77,6 +57,17 @@ body:has(> #root > .directory-app-header) { overflow: visible; }
 .project-catalog-shell .directory-table thead th { height: 46px; }
 .project-catalog-shell .directory-table tbody :is(th, td) { height: 64px; }
 .project-catalog-shell .directory-table thead .directory-name { font-weight: 400; }
+.catalog-sort { display: none; }
+.catalog-sort-heading {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 18px 0 0;
+  border: 0; background: transparent; color: inherit;
+}
+.directory-table th[aria-sort] .catalog-sort-heading { padding-inline-end: 0; }
+.catalog-sort-heading:hover, .directory-table th[aria-sort] .catalog-sort-heading {
+  background: transparent; color: var(--text-primary);
+}
+.directory-table th[aria-sort="ascending"] .catalog-sort-heading svg { transform: rotate(-90deg); }
+.directory-table th[aria-sort="descending"] .catalog-sort-heading svg { transform: rotate(90deg); }
 .project-catalog-shell :is(.directory-count, .directory-date) { font-variant-numeric: tabular-nums; }
 .project-catalog-shell .directory-date { width: 14.7%; color: var(--text-secondary); }
 .project-catalog-shell .directory-count { width: 8.5%; }
@@ -104,6 +95,9 @@ body:has(> #root > .directory-app-header) { overflow: visible; }
   .project-catalog-shell .directory-panel { margin-top: 8px; }
   .project-catalog-shell .directory-search { flex-direction: column; gap: 10px; padding-bottom: 8px; }
   .catalog-filters, .project-catalog-shell .directory-search .search-control { width: 100%; flex: auto; }
+  .catalog-filters { gap: 8px 16px; flex-wrap: wrap; align-items: center; }
+  .catalog-sort { display: block; margin-inline-start: auto; max-inline-size: 100%; font-size: 13px; }
+  .catalog-sort-heading { display: none; }
   .project-catalog-shell .directory-table thead {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   }
@@ -120,10 +114,8 @@ body:has(> #root > .directory-app-header) { overflow: visible; }
   .project-catalog-shell:not([data-embedded]) .catalog-filters { grid-column: 1 / -1; }
   .project-catalog-shell:not([data-embedded]) .directory-heading-actions { margin-inline-start: auto; gap: 12px; }
   .project-catalog-shell:not([data-embedded]) .directory-heading-actions .primary-button { position: static; min-width: 104px; }
-  .directory-overview { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .directory-overview h1 { font-size: clamp(26px, 9vw, 35px); }
-  .directory-overview-heading p { margin-block-start: 8px; font-size: 13px; }
-  .directory-recent-run a { padding: 0; }
+  .directory-overview p { margin-block-start: 8px; font-size: 13px; }
   .project-catalog-shell:not([data-embedded]) .directory-table { table-layout: fixed; }
   .project-catalog-shell:not([data-embedded]) .directory-table thead {
     position: static; width: auto; height: auto; clip-path: none; border: 0;

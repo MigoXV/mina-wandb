@@ -24,6 +24,10 @@ export function navigate(href: string, options: { replace?: boolean; origin?: st
 
 export function useWorkspaceUrl() {
   const href = useSyncExternalStore(subscribe, () => location.href);
+  return readWorkspaceUrl(href);
+}
+
+export function readWorkspaceUrl(href = location.href) {
   const url = new URL(href);
   url.pathname = url.pathname.slice(engineBase.length) || "/";
   return url;
@@ -61,7 +65,8 @@ export function compareHref(url: URL) {
   return "/?" + query.toString();
 }
 
-export type RunTab = "charts" | "overview" | "logs";
+export const runTabs = [["charts", "图表"], ["overview", "概览"], ["model", "模型"], ["logs", "日志"]] as const;
+export type RunTab = typeof runTabs[number][0];
 
 export function runHref(id: string, workspaceHref: string, tab: RunTab = "charts") {
   const query = new URLSearchParams(workspaceHref.split("?")[1]);

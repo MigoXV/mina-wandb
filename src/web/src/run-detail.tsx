@@ -1,17 +1,19 @@
 import { embedded, workspacePermalink } from "./mount";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { ApiError, type ProjectKey, type RunDetailRecord } from "./api";
 import { readRunCharts, type RunChartsData } from "./chart-catalog";
 import { sameProject, watchLive } from "./live";
 import { runColor } from "./charts/colors";
 import { VisualIcon } from "./charts/icon";
 import { WorkspaceMark } from "./charts/logo";
-import { navigate, projectDirectoryHref, projectHref, projectScope as scopeFromQuery, runHref, type RunTab } from "./navigation";
+import { navigate, projectDirectoryHref, projectHref, projectScope as scopeFromQuery, runHref, runTabs, type RunTab } from "./navigation";
 import { tryCopy } from "./report-data";
 import { ShareLink } from "./reports";
 import { RunCharts } from "./run-charts";
 import { RunMenu } from "./run-menu";
 import { RunLogs } from "./run-logs";
+import { RunVisualSample } from "./run-visual-card";
+import type { VisualCatalog } from "./run-visual-data";
 import { WorkspaceLink } from "./workspace-link";
 import "./run-detail.css";
 
@@ -22,6 +24,17 @@ const configLabels: Record<string, string> = {
 };
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "medium" });
 const numberFormat = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 7, useGrouping: false });
+
+function RunModels({ run, visuals }: { run: string; visuals: VisualCatalog }) {
+  const models = visuals.items.filter(item => item.kind === "graph");
+  if (!models.length) return <p className="notice" role="status">本次运行尚未上报模型结构。</p>;
+  return <div className="run-models">
+    {models.map(({ key }) => <section key={key} aria-label={key}>
+      <h3>{key}</h3>
+      <RunVisualSample run={run} name={key} title={key} kind="graph" modelDetail />
+    </section>)}
+  </div>;
+}
 
 function RunOverview({ run }: { run: RunDetailRecord }) {
   return <div className="run-overview">
@@ -59,6 +72,10 @@ export function RunDetail({ id, tab, workspaceHref, origin, workspaceControl, pr
   const [copied, setCopied] = useState(false);
   const entity = projectScope?.entity;
   const project = projectScope?.project;
+
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [id, tab]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -102,46 +119,39 @@ export function RunDetail({ id, tab, workspaceHref, origin, workspaceControl, pr
     if (await tryCopy(url)) setCopied(true);
     else setLink(url);
   }}>复制 Run 链接</button>;
-  const embeddedActions = embedded ? <>
-    <WorkspaceLink href={projectDirectoryHref}>Projects</WorkspaceLink>
-    {run && <WorkspaceLink href={projectHref(run)}>当前 Project</WorkspaceLink>}
-    {run && <WorkspaceLink href={backHref} back>返回工作台</WorkspaceLink>}
-    {workspaceControl}
+  const actions = <>
+    {embedded && <WorkspaceLink href={projectDirectoryHref}>Projects</WorkspaceLink>}
+    {runProject && <WorkspaceLink href={projectHref(runProject)}>打开项目工作台</WorkspaceLink>}
+    {embedded && workspaceControl}
     {copyRun}
-  </> : undefined;
+  </>;
   const tabs = <nav className="run-tabs" aria-label="运行详情">
-    {([["charts", "图表"], ["overview", "概览"], ["logs", "日志"]] as const).map(([key, label]) =>
+    {runTabs.map(([key, label]) =>
       <WorkspaceLink key={key} aria-current={tab === key ? "page" : undefined} href={runHref(id, workspaceHref, key)}
         origin={origin} replace>{label}</WorkspaceLink>)}
   </nav>;
-  const returnLink = <WorkspaceLink className="link-button run-back" href={backHref} back
-    aria-label="返回工作台">‹ 工作台</WorkspaceLink>;
   const title = <div className="run-detail-title">
-    {embedded && <WorkspaceLink className="link-button run-back" href={backHref} back aria-label="返回工作台">
-      <VisualIcon name="move" />工作台
-    </WorkspaceLink>}
+    <WorkspaceLink className="icon-button run-back" href={backHref} back aria-label="返回工作台" title="返回工作台">
+      <VisualIcon name="back" />
+    </WorkspaceLink>
     <span className="run-dot" aria-hidden="true" style={{ color: runColor(id) }} />
     <h2 title={run?.name}>{run?.name ?? id}</h2>
     {run && <span className="status-chip" data-state={run.state}>{stateLabels[run.state]}</span>}
-    <div className="run-title-actions"><RunMenu label="运行操作">{embeddedActions ?? copyRun}</RunMenu></div>
+    <div className="run-title-actions"><RunMenu label="运行操作">{actions}</RunMenu></div>
   </div>;
   return <>
     {!embedded && <header className="workspace-header"><h1><WorkspaceMark />Mina W&amp;B</h1>{workspaceControl}</header>}
     <main className="run-detail" data-embedded={embedded || undefined}>
-      <div className={embedded ? "run-detail-header" : "run-detail-header standalone-run-header"}>
-        {!embedded && <nav className="run-breadcrumbs" aria-label="运行路径">
-          {returnLink}
-          {runProject && <WorkspaceLink href={projectHref(runProject)}>
-            {runProject.entity} / {runProject.project}
-          </WorkspaceLink>}
-        </nav>}
+      <div className="run-detail-header">
         {title}
         {tabs}
       </div>
-      <div className="run-detail-content" data-tab={tab} role="region" aria-label={tab === "charts" ? "图表内容" : tab === "logs" ? "运行日志" : "运行概览"} tabIndex={0}>
+      <div className="run-detail-content" data-tab={tab} role="region"
+        aria-label={tab === "charts" ? "图表内容" : `运行${runTabs.find(([key]) => key === tab)?.[1]}`} tabIndex={0}>
         {error && <p role="alert" className="notice">{error}</p>}
         {!run && !error && <p role="status" className="notice">正在读取 Run…</p>}
         {run && tab === "overview" && <RunOverview run={run} />}
+        {run && tab === "model" && <RunModels run={run.id} visuals={data.visuals} />}
         {run && tab === "logs" && <RunLogs id={run.id} />}
         {run && <div hidden={tab !== "charts"}><RunCharts run={run} metrics={data.metrics} visuals={data.visuals} /></div>}
       </div>
