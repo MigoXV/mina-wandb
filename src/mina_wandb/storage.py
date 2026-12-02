@@ -1,7 +1,7 @@
 """Authoritative storage for experiment metadata and SDK stream offsets."""
 
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import hashlib
@@ -14,6 +14,18 @@ from mina_wandb.visuals import (MAX_RUN_MEDIA, SCHEMA, SUMMARY_OFFSET, UPLOAD_OF
 
 def now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def timestamp_microseconds(value):
+    if value is None:
+        return None
+    try:
+        timestamp = datetime.fromisoformat(value.removesuffix("Z") + "+00:00" if value.endswith("Z") else value)
+    except ValueError:
+        return None
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=timezone.utc)
+    return (timestamp - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(microseconds=1)
 
 
 class Conflict(ValueError):
@@ -158,6 +170,37 @@ class Store:
     def project(self, entity, project):
         with self.connection() as db:
             return self._project(db, entity, project)
+
+    def sorted_projects(self, search, sort, direction, after, limit):
+        sort_column = {
+            "name": "lower(project)",
+            "run_count": "run_count",
+            "last_run_at": "timestamp_microseconds(last_run_at)",
+        }[sort]
+        order, comparison = ("DESC", "<") if direction == "desc" else ("ASC", ">")
+        value, entity, project = after if after is not None else (None, None, None)
+        params = {"search": search, "missing": value is None, "value": value,
+                  "entity": entity, "project": project, "limit": limit + 1}
+        with self.connection() as db:
+            if sort == "last_run_at":
+                db.create_function("timestamp_microseconds", 1, timestamp_microseconds, deterministic=True)
+            rows = db.execute(
+                "WITH catalog AS (" + self.PROJECT_SELECT +
+                "WHERE (:search='' OR instr(lower(p.entity || '/' || p.project),lower(:search))>0) "
+                "GROUP BY p.entity,p.project), "
+                f"ranked AS (SELECT catalog.*, {sort_column} AS sort_value FROM catalog) "
+                "SELECT * FROM ranked WHERE :entity IS NULL OR (sort_value IS NULL) > :missing "
+                f"OR ((sort_value IS NULL) = :missing AND (sort_value {comparison} :value "
+                "OR (sort_value IS :value AND (entity,project) > (:entity,:project)))) "
+                f"ORDER BY (sort_value IS NULL),sort_value {order},entity,project LIMIT :limit",
+                params,
+            ).fetchall()
+        items = [dict(row) for row in rows[:limit]]
+        last_value = None
+        for item in items:
+            last_value = item.pop("sort_value")
+        next_key = (last_value, items[-1]["entity"], items[-1]["project"]) if len(rows) > limit else None
+        return items, next_key
 
     def project_summary(self):
         with self.connection() as db:

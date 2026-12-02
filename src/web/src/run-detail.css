@@ -1,35 +1,37 @@
-.run-breadcrumbs { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.run-breadcrumbs a:not(.run-back) { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.run-breadcrumbs .run-back { flex: none; min-height: 34px; }
+html:has(> body > #root > .run-detail) { overflow-y: auto; scrollbar-gutter: stable; }
+body:has(> #root > .run-detail) { overflow: visible; }
+#root:has(> .run-detail) { display: block; height: auto; min-height: 100dvh; overflow: visible; }
 .run-detail .run-detail-header { padding: 8px 16px 0; background: var(--bg-primary); }
-.standalone-run-header .run-detail-title { margin: 2px 0 0; min-height: 32px; }
-.standalone-run-header .run-detail-title h2 {
+.run-detail .run-detail-title { min-block-size: 40px; margin: 0; }
+.run-detail-title h2 {
   font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.standalone-run-header .status-chip { margin-inline-start: auto; background: transparent; color: var(--text-secondary); }
-.standalone-run-header .run-title-actions { margin-inline-start: 0; }
-.run-detail-title .run-back { min-width: 32px; min-height: 32px; padding: 4px; justify-content: center; }
-.run-back svg { transform: rotate(180deg); }
+.run-detail-title .status-chip { background: transparent; color: var(--text-secondary); }
+.run-detail-title .run-back { flex: none; inline-size: 40px; min-block-size: 40px; }
 .run-title-actions { margin-inline-start: auto; }
-.run-detail-content[data-tab="charts"] { --run-gutter: 16px; --run-toolbar-height: 56px; padding: 0; }
+.run-detail-content[data-tab="charts"] { --run-gutter: 16px; padding: 0; }
 .run-detail-content[data-tab="charts"]:focus-visible { outline-offset: -2px; }
+.run-models > section { padding-block: 16px; min-inline-size: 0; }
+.run-models > section + section { border-block-start: 1px solid var(--border); }
+.run-models h3 { font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
+.run-models .run-graph-nodes { max-block-size: none; margin-block: 8px; }
+.run-models .run-value-table { min-inline-size: max(100%, 448px); }
+.run-models .run-value-table th[scope="row"] { text-align: start; font-weight: 500; }
+.run-models .visual-steps { justify-content: flex-start; margin-block-start: 4px; }
 .run-chart-toolbar {
-  position: sticky; inset-block-start: 0; z-index: 2;
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  min-height: var(--run-toolbar-height); padding: 8px var(--run-gutter);
-  background: var(--bg-primary); border-bottom: 1px solid var(--border);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
+  padding: 4px var(--run-gutter) 8px;
 }
-.run-chart-toolbar .search-control { flex: 1 1 180px; }
-.run-chart-toolbar .search-control input { background: var(--bg-primary); height: 36px; }
+.run-chart-toolbar .search-control { flex: 0 1 220px; }
+.run-chart-toolbar .search-control input { border-color: var(--border); background: transparent; }
 .run-chart-toolbar input[aria-invalid="true"] { border-color: var(--av-danger); }
-.run-chart-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.run-chart-actions > .icon-button { width: 36px; background: var(--surface-subtle); }
-.run-chart-actions > button:not(.icon-button), .run-section-footer > button {
+.run-chart-actions { display: flex; flex: none; align-items: center; gap: 4px; }
+.run-chart-actions > .icon-button { inline-size: 40px; min-block-size: 40px; }
+.run-add-panel, .run-section-footer > button {
   display: inline-flex; align-items: center; gap: 6px; padding-inline: 12px; font-weight: 500;
 }
-.run-chart-actions > button, .run-section-footer > button { min-height: 36px; }
-.run-chart-actions > button:not(.primary-button):hover { background: var(--hover); }
-.run-chart-section { border-bottom: 1px solid var(--section-rule); scroll-margin-block-start: var(--run-toolbar-height); }
+.run-add-panel { min-block-size: 40px; }
+.run-chart-section { border-bottom: 1px solid var(--section-rule); }
 .run-chart-section[data-drop-edge="before"] { box-shadow: inset 0 2px var(--accent-strong); }
 .run-chart-section[data-drop-edge="after"] { box-shadow: inset 0 -2px var(--accent-strong); }
 .run-section-heading { display: flex; gap: 4px; align-items: center; min-height: 48px; padding: 4px var(--run-gutter, 0px); }
@@ -78,14 +80,12 @@
 .run-full-dialog.workspace-dialog { width: min(1120px, calc(100vw - 32px)); }
 .run-full-dialog .chart-shell { padding: 12px; }
 @container (max-width: 640px) {
-  .run-chart-toolbar { position: static; }
-  .run-chart-toolbar .search-control, .run-chart-actions { flex: 1 1 100%; }
-  .run-chart-actions { gap: 6px; }
-  .run-chart-actions > button:not(.icon-button) { padding-inline: 8px; gap: 4px; font-size: 13px; }
+  .run-chart-toolbar .search-control { flex: 1 1 128px; }
+  .run-add-panel { padding-inline: 8px; gap: 4px; font-size: 13px; }
 }
 @media (max-width: 600px) {
   .run-detail .run-detail-title h2 { font-size: 16px; line-height: 1.3; }
-  .run-detail-content[data-tab="charts"] { --run-gutter: 12px; --run-toolbar-height: 0px; }
+  .run-detail-content[data-tab="charts"] { --run-gutter: 12px; }
   .run-section-heading { min-height: 52px; }
   .run-section-heading > .icon-button { min-height: 40px; }
   .run-section-heading:has(.section-page), .run-section-heading .section-page { gap: 2px; }
@@ -154,6 +154,10 @@
   position: absolute; inset-block-start: 4px; inset-inline-end: 4px; display: grid; place-items: center;
   background: var(--surface); color: var(--text-primary);
 }
+.original-image-dialog.workspace-dialog { inline-size: min(1120px, calc(100vw - 24px)); }
+.original-image-dialog > header h2 { margin-block: 0; }
+.original-image-content { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 12px 16px 16px; }
+.original-image-content > img { display: block; max-inline-size: 100%; max-block-size: calc(100dvh - 104px); object-fit: contain; }
 .run-image-standalone figcaption { justify-content: center; }
 .run-image-standalone figcaption > span {
   max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -372,7 +376,6 @@
 }
 .run-media-player:fullscreen video { flex: 1; min-block-size: 0; max-block-size: none; object-fit: contain; }
 
-[data-workspace="project"] .desktop-runs { background: var(--bg-secondary); }
 [data-workspace="project"] .toolbar { min-height: 56px; }
 [data-workspace="project"] .metric-scroll { padding-block-start: 8px; }
 .panel-grid :is(.native-metric-panel, .run-visual-card) {
@@ -386,16 +389,6 @@
 }
 @media (max-width: 740px) {
   .workbench-route:not([data-embedded]) .metrics-workspace { grid-template-columns: minmax(0, 1fr); }
-}
-
-.run-detail:not([data-embedded]) .run-chart-toolbar { justify-content: flex-end; padding-block: 0; min-height: 44px; }
-.run-detail:not([data-embedded]) .run-chart-toolbar .search-control { flex: 0 1 220px; }
-.run-detail:not([data-embedded]) .run-chart-toolbar .search-control input { height: 32px; min-height: 32px; }
-.run-detail:not([data-embedded]) .run-chart-actions > button { min-height: 32px; }
-@container (max-width: 640px) {
-  .run-detail:not([data-embedded]) .run-chart-toolbar { padding-block-end: 8px; }
-  .run-detail:not([data-embedded]) .run-chart-toolbar .search-control { flex: 1 1 128px; }
-  .run-detail:not([data-embedded]) .run-chart-actions { flex: none; }
 }
 
 .project-visual-panel > header { display: flex; text-align: start; }
@@ -473,7 +466,6 @@
 .comparison-run-choice > span:first-child, .comparison-run-choice > small { flex: none; }
 .comparison-run-choice > span:nth-child(2) { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 .comparison-line-legend { flex-wrap: wrap; justify-content: center; max-block-size: 34px; overflow: auto; }
-.comparison-line-legend > li { display: flex; align-items: center; gap: 4px; }
 .comparison-notice { margin: 0; font-size: 11px; color: var(--text-secondary); }
 .comparison-plot-title {
   flex: none; margin: 2px 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

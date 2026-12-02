@@ -1,8 +1,8 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { isRunPreference, TaskPreferences, type Preferences } from "./account-preferences";
 import { Modal } from "./dialogs";
 import { embedded } from "./mount";
-import { navigate, localHref, projectPath, useWorkspaceUrl } from "./navigation";
+import { navigate, localHref, projectPath, readWorkspaceUrl } from "./navigation";
 import type { ProjectKey } from "./api";
 import { defaultSettings, type VisualPanel, type PanelOptions } from "./charts/model";
 import { asObject } from "./run-visual-data";
@@ -229,16 +229,13 @@ function TaskViews({ scope, children }: { scope: ProjectKey; children: ReactNode
   const pending = useRef({ key: "", id: "" });
   const controller = useRef<AbortController | null>(null);
   const resource = projectPath(scope);
-  const url = useWorkspaceUrl();
-  const currentUrl = useRef(url);
-  currentUrl.current = url;
 
-  function restore(record: RecordView, initial: boolean) {
+  const restore = useCallback((record: RecordView, initial: boolean) => {
     setSaved(record);
     setName(record.name);
     setDefault(record.is_default);
     setValues(unpack(record.configuration, resource));
-    const target = new URL(currentUrl.current);
+    const target = readWorkspaceUrl();
     if (
       initial &&
       (target.searchParams.has("run") ||
@@ -258,7 +255,7 @@ function TaskViews({ scope, children }: { scope: ProjectKey; children: ReactNode
       record.configuration.selected_run_ids.forEach((id) => target.searchParams.append("run", id));
     }
     navigate(localHref(target), { replace: true, origin: history.state?.workspaceOrigin });
-  }
+  }, [resource]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -275,8 +272,10 @@ function TaskViews({ scope, children }: { scope: ProjectKey; children: ReactNode
       setWriter(context.can_save);
       const page = await request<Page>(base, abort.signal);
       setItems(page.items);
-      if (page.default_view_id)
-        restore(await request<RecordView>(base + "/" + page.default_view_id, abort.signal), true);
+      if (page.default_view_id) {
+        const record = await request<RecordView>(base + "/" + page.default_view_id, abort.signal);
+        if (!abort.signal.aborted) restore(record, true);
+      }
     })()
       .catch((reason) => {
         if (!abort.signal.aborted) setError(reason.message);
@@ -285,7 +284,7 @@ function TaskViews({ scope, children }: { scope: ProjectKey; children: ReactNode
         if (!abort.signal.aborted) setReady(true);
       });
     return () => abort.abort();
-  }, [scope.entity, scope.project]);
+  }, [restore, scope.entity, scope.project]);
 
   async function perform(action: "save" | "copy" | "load" | "delete", item?: Item) {
     setBusy(true);
@@ -293,9 +292,10 @@ function TaskViews({ scope, children }: { scope: ProjectKey; children: ReactNode
     const signal = controller.current?.signal;
     try {
       if (action === "load" && item) {
-        restore(await request<RecordView>(path + "/" + item.id, signal), false);
+        const record = await request<RecordView>(path + "/" + item.id, signal);
+        if (!signal?.aborted) restore(record, false);
       } else {
-        const query = currentUrl.current.searchParams;
+        const { searchParams: query } = readWorkspaceUrl();
         const selected = [...new Set(query.getAll("run"))];
         const config = pack(values, resource, selected, saved?.configuration);
         config.layout.selection = selected.length || query.get("selection") === "custom" ? "custom" : "all";

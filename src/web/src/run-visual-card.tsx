@@ -18,7 +18,7 @@ import { readUploadedPlot } from "./uploaded-plot-data";
 
 const AdvancedVisual = lazy(() => import("./run-advanced-view"));
 
-type ContentContext = { run: string; runLabel?: string; artifactBase?: string; version: number; share?: string; runControls?: boolean; fullscreen?: boolean };
+type ContentContext = { run: string; runLabel?: string; artifactBase?: string; version: number; share?: string; runControls?: boolean; fullscreen?: boolean; modelDetail?: boolean };
 
 function scopedPath(path: string, artifactBase?: string) {
   return artifactBase && !path.startsWith("wandb-") ? artifactBase + "/" + path : path;
@@ -88,6 +88,9 @@ function AnnotatedImage({ value, context, src, label, onError, standalone }: {
 }) {
   const [showLayers, setShowLayers] = useState(true);
   const [size, setSize] = useState<{ width: number; height: number }>();
+  const [originalOpen, setOriginalOpen] = useState(false);
+  const [originalFailed, setOriginalFailed] = useState(false);
+  const originalButton = useRef<HTMLButtonElement>(null);
   const boxes = Object.values(asObject(value.boxes)).filter(item => Object.keys(asObject(item)).length);
   const masks = Object.values(asObject(value.masks)).flatMap(item => sourcePath(asObject(item), context) || []);
   const paths = boxes.flatMap(item => typeof asObject(item).path === "string" ? scopedPath(String(asObject(item).path), context.artifactBase) : []);
@@ -103,15 +106,29 @@ function AnnotatedImage({ value, context, src, label, onError, standalone }: {
         onLoad={event => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} />
       {showLayers && masks.map(path => <img className="run-image-mask" key={path} src={path} alt="" loading="lazy" />)}
       {showLayers && paths.map(path => <BoxOverlay key={path} context={context} path={path} width={width} height={height} />)}
-      {standalone && <a className="icon-button image-original" href={src} target="_blank" rel="noopener noreferrer"
-        title="查看原图" aria-label={`查看原图 ${label}`}><VisualIcon name="full" size={16} /></a>}
+      {standalone && <button ref={originalButton} type="button" className="icon-button image-original"
+        title="查看原图" aria-label={`查看原图 ${label}`} aria-haspopup="dialog" onClick={() => {
+          setOriginalFailed(false);
+          setOriginalOpen(true);
+        }}><VisualIcon name="full" size={16} /></button>}
     </div>;
-  return <figure className={standalone ? "run-image run-image-standalone" : "run-image"}>
-    {standalone ? <div className="run-image-slot">{frame}</div> : frame}
-    {(description || hasLayers) && <figcaption>{description && <span title={description}>{description}</span>}{hasLayers && <label>
-      <input type="checkbox" checked={showLayers} onChange={event => setShowLayers(event.target.checked)} />显示标注
-    </label>}</figcaption>}
-  </figure>;
+  return <>
+    <figure className={standalone ? "run-image run-image-standalone" : "run-image"}>
+      {standalone ? <div className="run-image-slot">{frame}</div> : frame}
+      {(description || hasLayers) && <figcaption>{description && <span title={description}>{description}</span>}{hasLayers && <label>
+        <input type="checkbox" checked={showLayers} onChange={event => setShowLayers(event.target.checked)} />显示标注
+      </label>}</figcaption>}
+    </figure>
+    {originalOpen && <Modal title="查看原图" className="original-image-dialog" captureEscape onClose={() => {
+      setOriginalOpen(false);
+      requestAnimationFrame(() => originalButton.current?.focus({ preventScroll: true }));
+    }}>
+      <div className="original-image-content">
+        {originalFailed ? <p className="notice" role="alert">原图加载失败。</p>
+          : <img src={src} alt={label} onError={() => setOriginalFailed(true)} />}
+      </div>
+    </Modal>}
+  </>;
 }
 
 function BoxOverlay({ context, path, width = 1, height = 1 }: {
@@ -479,7 +496,8 @@ function AdvancedPreviews({ entries, kind, context }: {
     const href = sourcePath(entry, context);
     if (!href) return <p className="notice" key={index}>尚未收到可视化载荷。</p>;
     return <div className="run-advanced-sample" key={index}><Suspense fallback={<p className="notice" role="status">正在加载查看器…</p>}>
-      <AdvancedVisual kind={kind} href={href} path={String(entry.path ?? entry.artifact_path ?? "")} />
+      <AdvancedVisual kind={kind} href={href} path={String(entry.path ?? entry.artifact_path ?? "")}
+        modelDetail={context.modelDetail} graphRevision={context.modelDetail ? context.version : undefined} />
       <a href={href} download>下载可视化原始数据</a>
     </Suspense></div>;
   }) : <p className="notice">尚未收到可视化载荷。</p>}</>;
@@ -524,10 +542,10 @@ function SampleSteps({ page, sample, browsing, browse }: {
 type VisualSampleProps = {
   run: string; runLabel?: string; name: string; kind: VisualKind; title: string; definition?: VisualDefinition; actions?: ReactNode;
   onSample?: (offset?: number) => void;
-  browsing?: VisualBrowse; onBrowse?: (browse: VisualBrowse) => void; runControls?: boolean; fullscreen?: boolean;
+  browsing?: VisualBrowse; onBrowse?: (browse: VisualBrowse) => void; runControls?: boolean; fullscreen?: boolean; modelDetail?: boolean;
 };
 
-export function RunVisualSample({ run, runLabel, name, kind, title, definition, onSample, browsing, onBrowse, runControls, fullscreen }: VisualSampleProps) {
+export function RunVisualSample({ run, runLabel, name, kind, title, definition, onSample, browsing, onBrowse, runControls, fullscreen, modelDetail }: VisualSampleProps) {
   const [result, setResult] = useState<{ cursor?: number; page: VisualPage }>();
   const [localBrowse, setLocalBrowse] = useState<VisualBrowse>({ older: [] });
   const selection = browsing ?? localBrowse;
@@ -567,7 +585,7 @@ export function RunVisualSample({ run, runLabel, name, kind, title, definition, 
       <div className="visual-sample-content" tabIndex={sample.kind === "html" || sample.kind === "image" ? undefined : 0}
         role="region" aria-label={title}>
         <VisualContent key={sample.offset} kind={sample.kind} value={sample.value} title={title} definition={definition} name={name} offset={sample.offset}
-          step={sample.step} context={{ run, runLabel, version, runControls, fullscreen }} />
+          step={sample.step} context={{ run, runLabel, version, runControls, fullscreen, modelDetail }} />
       </div>
       <SampleSteps page={page} sample={sample} browsing={selection} browse={browse} />
     </> : !error && (!embedded && page && kind === "image"

@@ -172,7 +172,12 @@ function ModelDiagram({ titles, edges }: { titles: Map<string, string>; edges: s
   </div>;
 }
 
-function GraphView({ href }: { href: string }) {
+function graphField(value: unknown) {
+  if (value == null || value === "") return "—";
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+function GraphView({ href, modelDetail, revision }: { href: string; modelDetail?: boolean; revision?: number }) {
   const [graph, setGraph] = useState<{ nodes: unknown[]; edges: unknown[] }>();
   const [error, setError] = useState("");
   const [selected, setSelected] = useState("");
@@ -188,10 +193,11 @@ function GraphView({ href }: { href: string }) {
     }
     void read().catch(cause => { if (!controller.signal.aborted) setError((cause as Error).message); });
     return () => controller.abort();
-  }, [href]);
-  if (error) return <p className="notice">{error}</p>;
+  }, [href, revision]);
+  if (error) return <p className="notice" role="alert">{error}</p>;
   if (!graph) return <p className="notice" role="status">正在读取模型结构…</p>;
   const nodes = graph.nodes.map(value => asObject(value)).filter(node => node.id !== undefined);
+  if (!nodes.length) return <p className="notice" role="status">此模型结构没有节点。</p>;
   const titles = new Map(nodes.map(node => [String(node.id), String(node.name || node.class_name || node.id)]));
   const edges = graph.edges.map(items).filter(edge => edge.length === 2).map(edge => edge.map(String));
   const details = nodes.find(node => String(node.id) === selected);
@@ -204,10 +210,13 @@ function GraphView({ href }: { href: string }) {
         .map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{typeof value === "object" ? JSON.stringify(value) : String(value)}</dd></div>)}</dl>
       <p>上游：{edges.filter(([, to]) => to === selected).map(([from]) => titles.get(from) || from).join("、") || "—"}</p>
       <p>下游：{edges.filter(([from]) => from === selected).map(([, to]) => titles.get(to) || to).join("、") || "—"}</p>
-    </div> : <><ModelDiagram titles={titles} edges={edges} /><div className="run-table-scroll" tabIndex={0}><table className="run-value-table">
-      <thead><tr><th scope="col">节点</th><th scope="col">类型</th><th scope="col">下游</th></tr></thead>
+    </div> : <><ModelDiagram titles={titles} edges={edges} /><div className="run-table-scroll run-graph-nodes" role="region" aria-label="模型节点" tabIndex={0}><table className="run-value-table">
+      <thead><tr><th scope="col">{modelDetail ? "名称" : "节点"}</th><th scope="col">类型</th>
+        {modelDetail && <><th scope="col">参数量</th><th scope="col">输出形状</th></>}
+        <th scope="col">下游</th></tr></thead>
       <tbody>{nodes.map(node => <tr key={String(node.id)}><th scope="row">{titles.get(String(node.id))}</th>
         <td>{String(node.class_name ?? "—")}</td>
+        {modelDetail && <><td>{graphField(node.num_parameters)}</td><td>{graphField(node.output_shape)}</td></>}
         <td>{edges.filter(([from]) => from === String(node.id)).map(([, to]) => titles.get(to) || to).join("、") || "—"}</td>
       </tr>)}</tbody>
     </table></div></>}
@@ -400,8 +409,10 @@ function Drawing({ kind, href, extension }: { kind: VisualKind; href: string; ex
   </>;
 }
 
-export default function AdvancedVisual({ kind, href, path }: { kind: VisualKind; href: string; path: string }) {
+export default function AdvancedVisual({ kind, href, path, modelDetail, graphRevision }: {
+  kind: VisualKind; href: string; path: string; modelDetail?: boolean; graphRevision?: number;
+}) {
   if (kind === "bokeh") return <BokehView href={href} />;
-  if (kind === "graph") return <GraphView href={href} />;
+  if (kind === "graph") return <GraphView key={href} href={href} modelDetail={modelDetail} revision={graphRevision} />;
   return <Drawing kind={kind} href={href} extension={path.split(".").at(-1)?.toLowerCase() ?? ""} />;
 }

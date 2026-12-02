@@ -127,16 +127,18 @@ export function RunCharts({ run, metrics, visuals }: {
           aria-invalid={!!searchError} onChange={event => setSearch(event.target.value)} />
       </label>
       <div className="run-chart-actions">
-        <RunMenu label="工作台操作">
+        <button type="button" className="quiet-button run-add-panel" onClick={() => setDialog({ kind: "add" })}>
+          <VisualIcon name="plus" />添加面板
+        </button>
+        <RunMenu label="图表操作">
+          <button type="button" onClick={() => setDialog({ kind: "defaults" })}>图表设置</button>
+          <button type="button" onClick={() => setDialog({ kind: "report" })}>新建报告</button>
           <button onClick={() => setOpen(Object.fromEntries(groupIds.map(id => [id, true])))}>展开所有分区</button>
           <button onClick={() => setOpen(Object.fromEntries(groupIds.map(id => [id, false])))}>折叠所有分区</button>
           <button disabled={!history.undo.length} onClick={() => restore("undo")}>撤销</button>
           <button disabled={!history.redo.length} onClick={() => restore("redo")}>重做</button>
           {!!alerts.rules.length && <button onClick={() => setDialog({ kind: "alerts" })}>查看告警</button>}
         </RunMenu>
-        <button type="button" onClick={() => setDialog({ kind: "defaults" })}><VisualIcon name="settings" />图表设置</button>
-        <button type="button" onClick={() => setDialog({ kind: "report" })}><VisualIcon name="plus" />新建报告</button>
-        <button type="button" className="primary-button" onClick={() => setDialog({ kind: "add" })}><VisualIcon name="plus" />添加面板</button>
       </div>
     </div>
     <div className="run-sections" data-section-scope="" {...reorder.scope}>

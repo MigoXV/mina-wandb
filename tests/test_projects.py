@@ -107,3 +107,43 @@ def test_delete_projects_is_atomic_and_removes_run_data(tmp_path):
 
     with client() as restarted:
         assert restarted.get("/api/v1/projects").json()["items"] == []
+
+
+def test_project_sort_orders_the_whole_catalog_before_paging(tmp_path):
+    path = tmp_path / "sort.sqlite3"
+    with TestClient(create_app(path, "s" * 32, "a" * 32, dist=None)) as server:
+        with sqlite3.connect(path) as db:
+            rows = [("alpha", 1, "2026-12-02T10:00:00+00:00"),
+                    ("beta", 3, "2026-12-02T11:00:00.000001Z"),
+                    ("charlie", 3, "2026-12-02T13:00:00.000001+02:00"),
+                    ("delta", 0, None), ("echo", 0, None),
+                    ("zulu", 2, "2026-12-02T11:00:00.000002Z")]
+            for project, count, timestamp in rows:
+                db.execute("INSERT INTO projects(entity,project,name,created_at) VALUES ('mina',?,?,?)",
+                           (project, project, "2026-12-01T00:00:00Z"))
+                db.executemany("INSERT INTO runs(id,entity,project,name,created_at) VALUES (?,'mina',?,?,?)",
+                               [(f"{project}-{i}", project, project, timestamp) for i in range(count)])
+
+        def walk(**query):
+            found = []
+            while True:
+                response = server.get("/api/v1/projects", params={"limit": 1, **query})
+                assert response.status_code == 200
+                page = response.json()
+                found.extend(item["project"] for item in page["items"])
+                assert len(found) <= len(rows)
+                if page["next_cursor"] is None:
+                    return found
+                query["cursor"] = page["next_cursor"]
+
+        assert walk(sort="last_run_at", direction="desc") == ["zulu", "beta", "charlie", "alpha", "delta", "echo"]
+        assert walk(sort="last_run_at", direction="asc") == ["alpha", "beta", "charlie", "zulu", "delta", "echo"]
+        assert walk(sort="run_count", direction="desc") == ["beta", "charlie", "zulu", "alpha", "delta", "echo"]
+        assert walk(sort="run_count", direction="asc") == ["delta", "echo", "alpha", "zulu", "beta", "charlie"]
+        assert walk(sort="name", direction="desc", search="ta") == ["delta", "beta"]
+        assert walk() == walk(sort="name", direction="asc")
+        first = server.get("/api/v1/projects", params={"sort": "last_run_at", "direction": "desc", "limit": 1}).json()
+        cursor = first["next_cursor"]
+        assert server.get("/api/v1/projects", params={"sort": "run_count", "cursor": cursor}).status_code == 422
+        assert server.get("/api/v1/projects", params={"sort": "last_run_at", "direction": "asc", "cursor": cursor}).status_code == 422
+        assert server.get("/api/v1/projects", params={"sort": "last_run_at", "cursor": "invalid"}).status_code == 422

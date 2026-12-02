@@ -8,7 +8,7 @@ import logging
 import os
 from pathlib import Path
 from secrets import token_bytes
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
 MAX_BODY_BYTES = 16 * 1024 * 1024
 
-ProjectCursor = Annotated[str, Query(pattern=r"^[a-zA-Z0-9_-]{1,128}/[a-zA-Z0-9_-]{1,128}$")]
+ProjectSort = Literal["name", "run_count", "last_run_at"]
+SortDirection = Literal["asc", "desc"]
 
 
 class ProjectEdit(BaseModel):
@@ -54,6 +55,24 @@ class ProjectPage(BaseModel):
 class ProjectReference(BaseModel):
     entity: ProjectKey
     project: ProjectKey
+
+
+def read_project_cursor(cursor: str, sort: ProjectSort, direction: SortDirection):
+    try:
+        parts = json.loads(base64.b64decode(cursor, altchars=b"-_", validate=True))
+        if not isinstance(parts, list):
+            raise ValueError("Expected project cursor fields")
+        field, order, value, entity, project = parts
+        ProjectReference(entity=entity, project=project)
+        if (field, order) == (sort, direction) and (
+            (sort == "name" and isinstance(value, str) and value == project.lower())
+            or (sort == "run_count" and type(value) is int and 0 <= value < 2**63)
+            or (sort == "last_run_at" and (value is None or type(value) is int and -(2**63) <= value < 2**63))
+        ):
+            return value, entity, project
+    except (ValueError, TypeError):
+        pass
+    raise HTTPException(422, "无效的项目排序游标")
 
 
 class RecentProject(ProjectReference):
@@ -158,9 +177,24 @@ def create_app(db_path=None, secret=None, admin=None, dist=WEB_DIST):
         return events.response()
 
     @app.get("/api/v1/projects", response_model=ProjectPage)
-    def projects(search: Annotated[str, Query(max_length=200)] = "", cursor: ProjectCursor | None = None,
-                 limit: Annotated[int, Query(ge=1, le=100)] = 30):
-        return store.projects(search.strip(), cursor.split("/", 1) if cursor else ("", ""), limit)
+    def projects(search: Annotated[str, Query(max_length=200)] = "",
+                 cursor: Annotated[str | None, Query(min_length=1, max_length=768)] = None,
+                 limit: Annotated[int, Query(ge=1, le=100)] = 30,
+                 sort: ProjectSort | None = None, direction: SortDirection = "asc"):
+        if sort is None:
+            after = ("", "")
+            if cursor is not None:
+                try:
+                    entity, project = cursor.split("/", 1)
+                    ProjectReference(entity=entity, project=project)
+                    after = (entity, project)
+                except ValueError as exc:
+                    raise HTTPException(422, "无效的项目游标") from exc
+            return store.projects(search.strip(), after, limit)
+        after = read_project_cursor(cursor, sort, direction) if cursor is not None else None
+        items, next_key = store.sorted_projects(search.strip(), sort, direction, after, limit)
+        next_cursor = base64.urlsafe_b64encode(json.dumps([sort, direction, *next_key]).encode()).decode() if next_key else None
+        return {"items": items, "next_cursor": next_cursor}
 
     @app.get("/api/v1/projects/summary", response_model=ProjectSummary)
     def project_summary():

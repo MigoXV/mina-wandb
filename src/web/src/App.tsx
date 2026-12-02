@@ -14,7 +14,7 @@ import { WorkspaceMark } from "./charts/logo";
 import { defaultSettings, panelSources, panelTitle, type ChartSettings, type VisualPanel } from "./charts/model";
 import { ChartDefaultsDialog, CurveAnalysis, Modal, SettingsDialog } from "./dialogs";
 import { connectLive, sameProject, watchLive } from "./live";
-import { compareHref, localHref, navigate, projectDirectoryHref, projectHref, projectPath, projectScope, runHref, sdkRoute, useWorkspaceUrl } from "./navigation";
+import { compareHref, localHref, navigate, projectDirectoryHref, projectHref, projectPath, projectScope, runHref, runTabs, sdkRoute, useWorkspaceUrl } from "./navigation";
 import { ProjectDirectory, ProjectEditor } from "./projects";
 import { ReportDialog, SharedWorkspace, ShareLink } from "./reports";
 import { addToReport, makeShare, tryCopy, type ReportDraft } from "./report-data";
@@ -351,7 +351,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     <>
       <div className="run-toolbar">
         <header>
-          <div className="run-heading"><h2>运行</h2><span className="run-counter">已选 {selectedIds.length}</span></div>
+          <div className="run-heading"><h2>运行</h2><span className="run-counter" aria-live="polite">已选 {selectedIds.length}</span></div>
           <button type="button" className="drawer-close icon-button" title="关闭" aria-label="关闭" onClick={() => drawer.current?.close()}><VisualIcon name="close" /></button>
         </header>
         <label className="search-control">
@@ -362,9 +362,6 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
             setRunSearch(event.target.value);
           }} />
         </label>
-      </div>
-      <div className="run-columns">
-        <VisualIcon name="eye" /><span>名称</span><span className="run-count">{runs.length} 条{cursor ? "已加载" : ""}</span>
       </div>
       <div className="run-scroll" role="region" aria-label="运行条目" tabIndex={0}>
         <div className="run-list">
@@ -389,22 +386,23 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
             </div>;
           })}
         </div>
-        {cursor && <button className="more-runs" onClick={() => loadMoreRuns.current?.()}>更多运行</button>}
+        {cursor && <button type="button" className="more-runs quiet-button" onClick={() => loadMoreRuns.current?.()}>更多运行</button>}
       </div>
     </>
   );
-  const projectDirectory = <WorkspaceLink className="link-button" href={projectDirectoryHref}>{embedded ? "‹ Projects" : "‹ 项目目录"}</WorkspaceLink>;
+  const projectDirectory = <WorkspaceLink className="icon-button project-back" href={projectDirectoryHref}
+    aria-label="返回项目目录" title="返回项目目录"><VisualIcon name="back" /></WorkspaceLink>;
   const projectIdentity = <div>
     <h2>{project?.name ?? scope.project}</h2>
     {project?.description && <p title={project.description}>{project.description}</p>}
   </div>;
   const editProject = project && permissions.can_save && (!embedded || (scopedAccess?.key === projectResource && scopedAccess.canSave)) &&
-    <button type="button" onClick={() => setEditingProject(true)}>编辑 Project</button>;
+    <button type="button" onClick={() => setEditingProject(true)}>编辑项目</button>;
   const reportActions = <>
     {!!alerts.rules.length && <button onClick={() => { alerts.clearNotice(); setModal({ kind: "alerts" }); }}>告警</button>}
     <button onClick={() => setModal({ kind: "report" })}>报告</button>
   </>;
-  const mobileRuns = <button ref={drawerTrigger} className="mobile-control" aria-haspopup="dialog" aria-controls="run-drawer" aria-expanded={drawerOpen} onClick={() => {
+  const mobileRuns = <button ref={drawerTrigger} className="mobile-control quiet-button" aria-haspopup="dialog" aria-controls="run-drawer" aria-expanded={drawerOpen} onClick={() => {
     drawer.current?.showModal();
     setDrawerOpen(true);
   }}>运行</button>;
@@ -412,9 +410,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     <>
       {!embedded && <div className="workspace-top"><header className="workspace-header">
         <h1><WorkspaceMark />Mina W&amp;B</h1>
-        <div className="header-actions">
-          {reportActions}{workspaceControl}{mobileRuns}
-        </div>
+        {workspaceControl}
       </header></div>}
       <div className="workspace" data-workspace="project">
         <aside className="desktop-runs" aria-label="运行列表">{runList}</aside>
@@ -425,9 +421,8 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
               <button type="button" disabled={position <= 0} onClick={() => setFull(ordered[position - 1].id)}>上一张</button>
               <button type="button" disabled={position >= ordered.length - 1} onClick={() => setFull(ordered[position + 1].id)}>下一张</button>
             </div>
-          </div> : <div className="toolbar">
-            {embedded && <div className="project-context embedded-project-context">{projectDirectory}{projectIdentity}{mobileRuns}</div>}
-            {!embedded && <div className="project-context standalone-project-context">{projectDirectory}{projectIdentity}{editProject}</div>}
+          </div> : <div className="toolbar project-toolbar">
+            <div className="project-context">{projectDirectory}{projectIdentity}{mobileRuns}</div>
             <label className="search-control metric-search">
               <VisualIcon name="search" />
               <input type="search" aria-label="搜索面板" value={metricSearch} placeholder="搜索面板，支持 /正则/"
@@ -436,10 +431,12 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
                 setSearchOverrides(new Map());
               }} />
             </label>
-            <button type="button" className="workspace-settings" onClick={() => setModal({ kind: "defaults" })}>
-              <VisualIcon name="settings" />图表设置
-            </button>
-            {embedded && <RunMenu label="工作台操作">{editProject}{reportActions}{workspaceControl}</RunMenu>}
+            <RunMenu label="工作台操作">
+              {editProject}
+              <button type="button" onClick={() => setModal({ kind: "defaults" })}>图表设置</button>
+              {reportActions}
+              {embedded && workspaceControl}
+            </RunMenu>
           </div>}
           <div ref={metricsScroll} className={"metric-scroll" + (current ? " fullscreen-scroll" : "")} role="region" aria-label="面板内容" tabIndex={0} data-section-scope="" {...reorder.scope}>
             {projectError && <p className="notice" role="alert">{projectError}</p>}
@@ -575,7 +572,7 @@ function WorkspaceRoutes() {
   const scope = projectScope(url.searchParams);
   const runId = route?.run ?? /^\/runs\/([A-Za-z0-9_-]{1,128})\/?$/.exec(url.pathname)?.[1];
   const tabParam = url.searchParams.get("tab");
-  const tab = tabParam === "overview" || tabParam === "logs" ? tabParam : "charts";
+  const tab = runTabs.find(([key]) => key === tabParam)?.[0] ?? "charts";
   const legacyComparison = !runId && !scope && url.searchParams.has("run");
   const legacyList = !runId && !scope && url.searchParams.get("view") === "runs";
   const cover = !embedded && url.pathname === "/" && !scope && !runId && !legacyComparison && !legacyList && !share;
@@ -603,10 +600,12 @@ function WorkspaceRoutes() {
     window.addEventListener("message", sync);
     return () => window.removeEventListener("message", sync);
   }, []);
-  const workspaceControl = embedded ? <AccountViewButton /> : <button type="button" onClick={() => {
+  const themeAction = theme === "vallum" ? "切换苍渊" : "切换白垣";
+  const workspaceControl = embedded ? <AccountViewButton /> : <button type="button" className="icon-button theme-toggle"
+    aria-label={themeAction} title={themeAction} onClick={() => {
     setTheme(theme === "vallum" ? "abyssus" : "vallum");
   }}>
-    {theme === "vallum" ? "切换苍渊" : "切换白垣"}
+    <VisualIcon name={theme === "vallum" ? "moon" : "sun"} size={20} />
   </button>;
   if (share) return <SharedWorkspace key={share} id={share} />;
   if (legacyComparison || legacyList) {
