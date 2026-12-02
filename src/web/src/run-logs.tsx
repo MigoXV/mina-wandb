@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
 import { api, type Page } from "./api";
+import { embedded } from "./mount";
 import { watchLive } from "./live";
 
 type ConsoleLine = { offset: number; line: string };
 const size = 150;
 
 export function RunLogs({ id }: { id: string }) {
-  const [page, setPage] = useState<Page<ConsoleLine, number>>();
+  const [result, setResult] = useState<{ cursor?: number; page: Page<ConsoleLine, number> }>();
   const [before, setBefore] = useState<number[]>([]);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const cursor = before.at(-1);
+  const page = result?.cursor === cursor ? result?.page : undefined;
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -19,7 +21,7 @@ export function RunLogs({ id }: { id: string }) {
     const live = watchLive(async () => {
       try {
         const value = await api<Page<ConsoleLine, number>>(`/runs/${encodeURIComponent(id)}/logs?${query}`, { signal });
-        if (!signal.aborted) { setPage(value); setError(""); }
+        if (!signal.aborted) { setResult({ cursor, page: value }); setError(""); }
       } catch (cause) {
         if (signal.aborted) return;
         setError((cause as Error).message);
@@ -30,6 +32,7 @@ export function RunLogs({ id }: { id: string }) {
   }, [cursor, id]);
 
   const matches = page?.items.filter(row => row.line.toLowerCase().includes(search.toLowerCase())) ?? [];
+  const rows = embedded ? matches.reverse() : matches;
   return <section className="run-logs" aria-label="运行日志">
     <div className="run-log-toolbar">
       <input type="search" aria-label="搜索当前日志页" placeholder="搜索当前日志页" value={search} onChange={event => setSearch(event.target.value)} />
@@ -42,7 +45,7 @@ export function RunLogs({ id }: { id: string }) {
     {error && <p role="alert" className="notice">{error}</p>}
     {!page && !error && <p role="status" className="notice">正在读取运行日志…</p>}
     {page && !matches.length && <p className="notice">{search ? "当前页无匹配日志。" : "SDK 尚未上报控制台日志。"}</p>}
-    {!!matches.length && <ol className="run-log-stream">{[...matches].reverse().map(row =>
+    {!!rows.length && <ol className="run-log-stream">{rows.map(row =>
       <li key={row.offset}><span>{row.offset + 1}</span><code>{row.line}</code></li>)}</ol>}
   </section>;
 }

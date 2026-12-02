@@ -7,6 +7,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from secrets import token_bytes
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -18,20 +19,13 @@ from mina_wandb.project_names import ProjectKey
 from mina_wandb.web.events import WorkspaceEvents
 from mina_wandb.web.shares import install_shares
 from mina_wandb.web.visuals import install_visuals
-from mina_wandb.web.wandb_api import install_wandb
+from mina_wandb.web.wandb_api import Registration, SDK_PLACEHOLDER_KEY, install_wandb
 
 logger = logging.getLogger(__name__)
 WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
 MAX_BODY_BYTES = 16 * 1024 * 1024
 
 ProjectCursor = Annotated[str, Query(pattern=r"^[a-zA-Z0-9_-]{1,128}/[a-zA-Z0-9_-]{1,128}$")]
-
-
-class Registration(BaseModel):
-    id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")
-    entity: ProjectKey = "mina"
-    project: ProjectKey
-    name: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class ProjectEdit(BaseModel):
@@ -62,6 +56,23 @@ class ProjectReference(BaseModel):
     project: ProjectKey
 
 
+class RecentProject(ProjectReference):
+    name: ProjectKey
+    last_run_at: str
+
+
+class RecentRun(ProjectReference):
+    id: str
+    name: str
+
+
+class ProjectSummary(BaseModel):
+    project_count: int
+    run_count: int
+    recent_project: RecentProject | None
+    recent_run: RecentRun | None
+
+
 class ProjectDeletion(BaseModel):
     projects: list[ProjectReference] = Field(min_length=1, max_length=1000)
 
@@ -71,17 +82,18 @@ def constant_equal(value, expected):
 
 
 class Credentials:
-    def __init__(self, secret: str, admin: str):
-        if len(secret) < 32 or len(admin) < 24:
+    def __init__(self, secret: str | None, admin: str | None):
+        if (secret is not None or admin is not None) and (len(secret or "") < 32 or len(admin or "") < 24):
             raise ValueError("配置至少 32 字符的签名密钥和至少 24 字符的管理凭据")
-        self.secret = secret.encode()
+        self.secret = secret.encode() if secret is not None else token_bytes(32)
         self.admin = admin
 
     def sign(self, value):
         return hmac.new(self.secret, value.encode(), hashlib.sha256).hexdigest()
 
     def writer(self, run_id):
-        # W&B SDK expects a 40-character API key.
+        if self.admin is None:
+            return SDK_PLACEHOLDER_KEY
         return self.sign("writer:" + run_id)[:40]
 
     @staticmethod
@@ -97,10 +109,12 @@ class Credentials:
         return ""
 
     def require_admin(self, request: Request):
-        if not constant_equal(self.key(request), self.admin):
+        if self.admin is not None and not constant_equal(self.key(request), self.admin):
             raise HTTPException(401, "需要管理凭据")
 
     def run_writer(self, request, run_id=None):
+        if self.admin is None:
+            return
         key = self.key(request)
         if run_id and constant_equal(key, self.writer(run_id)):
             return key
@@ -124,8 +138,8 @@ async def bounded_json(request: Request):
 def create_app(db_path=None, secret=None, admin=None, dist=WEB_DIST):
     app = FastAPI(title="Mina 训练可视化")
     credentials = Credentials(
-        secret if secret is not None else os.environ["MINA_WANDB_SECRET"],
-        admin if admin is not None else os.environ["MINA_WANDB_ADMIN_KEY"],
+        secret if secret is not None else os.getenv("MINA_WANDB_SECRET") or None,
+        admin if admin is not None else os.getenv("MINA_WANDB_ADMIN_KEY") or None,
     )
     events = WorkspaceEvents()
     store = Store(Path(db_path or os.environ.get("MINA_WANDB_DB", "data-bin/experiments.sqlite3")),
@@ -147,6 +161,10 @@ def create_app(db_path=None, secret=None, admin=None, dist=WEB_DIST):
     def projects(search: Annotated[str, Query(max_length=200)] = "", cursor: ProjectCursor | None = None,
                  limit: Annotated[int, Query(ge=1, le=100)] = 30):
         return store.projects(search.strip(), cursor.split("/", 1) if cursor else ("", ""), limit)
+
+    @app.get("/api/v1/projects/summary", response_model=ProjectSummary)
+    def project_summary():
+        return store.project_summary()
 
     @app.post("/api/v1/projects", status_code=201, response_model=ProjectInfo)
     def create_project(body: ProjectCreate):

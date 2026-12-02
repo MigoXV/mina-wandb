@@ -26,6 +26,12 @@ def test_projects_backfill_and_isolate_run_namespaces(tmp_path):
         page = server.get("/api/v1/projects", params={"limit": 1}).json()
         assert page["items"][0]["run_count"] == 1
         assert page["next_cursor"] == "mina/speech"
+        assert server.get("/api/v1/projects/summary").json() == {
+            "project_count": 2, "run_count": 2,
+            "recent_project": {"entity": "research", "project": "speech",
+                               "name": "speech", "last_run_at": "2026-10-02T00:00:00Z"},
+            "recent_run": {"id": "second", "entity": "research", "project": "speech", "name": "Second"},
+        }
         assert server.get("/api/v1/projects", params={"cursor": page["next_cursor"]}).json()["items"][0]["entity"] == "research"
         assert server.get("/api/v1/projects/mina/speech").json()["created_at"] == "2026-10-01T00:00:00Z"
         query = {"entity": "research", "project": "speech"}
@@ -74,6 +80,9 @@ def test_delete_projects_is_atomic_and_removes_run_data(tmp_path):
 
     with client() as server:
         headers = {"Authorization": "Bearer " + "a" * 32}
+        assert server.get("/api/v1/projects/summary").json() == {
+            "project_count": 0, "run_count": 0, "recent_project": None, "recent_run": None,
+        }
         for run_id, entity in [("first", "mina"), ("second", "research")]:
             assert server.post("/api/v1/runs", headers=headers, json={"id": run_id, "entity": entity, "project": "speech"}).status_code == 200
         with sqlite3.connect(path) as db:
@@ -91,6 +100,9 @@ def test_delete_projects_is_atomic_and_removes_run_data(tmp_path):
             assert db.execute("SELECT count(*) FROM history").fetchone()[0] == 0
             assert db.execute("SELECT count(*) FROM points").fetchone()[0] == 0
         assert server.post("/api/v1/projects", json={"project": "empty", "name": "empty"}).status_code == 201
+        assert server.get("/api/v1/projects/summary").json() == {
+            "project_count": 1, "run_count": 0, "recent_project": None, "recent_run": None,
+        }
         assert server.delete("/api/v1/projects/mina/empty").status_code == 204
 
     with client() as restarted:

@@ -1,7 +1,7 @@
 import type { RawSeries } from "./data";
 import type { Run } from "../api";
 
-function download(blob: Blob, filename: string) {
+export function downloadFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -10,19 +10,20 @@ function download(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function quoteCsv(value: string | number | null) {
+  if (typeof value === "number") return String(value);
+  const text = value ?? "";
+  return '"' + text.replace(/^(?=\s*[=+@-]|[\t\r\n])/, "'").replaceAll('"', '""') + '"';
+}
+
 export async function exportChart(format: "csv" | "svg" | "png", title: string,
                                   holder: HTMLElement, raw: RawSeries[], runs: Run[]) {
   if (format === "csv") {
-    const quote = (value: string | number | null) => {
-      if (typeof value === "number") return String(value);
-      const text = value ?? "";
-      return '"' + text.replace(/^[=+@\-\t\r\n]/, first => "'" + first).replaceAll('"', '""') + '"';
-    };
     const rows = raw.flatMap(series => series.points.map(point => [
       series.run_id, runs.find(run => run.id === series.run_id)?.name ?? series.run_id,
       series.metric, point.step, point.timestamp, point.value, point.offset,
-    ].map(quote).join(",")));
-    download(new Blob(["\ufeffrun_id,run_name,metric,step,timestamp,value,offset\r\n", rows.join("\r\n")],
+    ].map(quoteCsv).join(",")));
+    downloadFile(new Blob(["\ufeffrun_id,run_name,metric,step,timestamp,value,offset\r\n", rows.join("\r\n")],
                       { type: "text/csv;charset=utf-8" }), title + ".csv");
     return;
   }
@@ -65,7 +66,7 @@ export async function exportChart(format: "csv" | "svg" | "png", title: string,
   svg.append(clone);
   const source = new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml;charset=utf-8" });
   if (format === "svg") {
-    download(source, title + ".svg");
+    downloadFile(source, title + ".svg");
     return;
   }
   const url = URL.createObjectURL(source);
@@ -83,7 +84,7 @@ export async function exportChart(format: "csv" | "svg" | "png", title: string,
     const png = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG 导出失败")), "image/png");
     });
-    download(png, title + ".png");
+    downloadFile(png, title + ".png");
   } finally {
     URL.revokeObjectURL(url);
   }

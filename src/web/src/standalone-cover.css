@@ -1,0 +1,50 @@
+.standalone-cover {
+  grid-row: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(24px, 11vh, 100px) clamp(20px, 7.8vw, 112px) clamp(24px, 13.2vh, 119px);
+}
+.cover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 500;
+}
+.cover-header > button {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+.cover-header > button:hover { background: var(--hover); color: var(--text-primary); }
+.cover-intro { margin-block-start: clamp(44px, 14.8vh, 134px); }
+.cover-intro h1 { font-size: clamp(34px, 7vw, 54px); font-weight: 500; line-height: 1.3; letter-spacing: -.03em; }
+.cover-intro p { margin-block-start: 6px; font-size: 16px; line-height: 24px; color: var(--text-secondary); }
+.cover-entry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 168px;
+  min-height: 46px;
+  margin-block-start: clamp(24px, 4.1vh, 37px);
+  padding-inline: 20px;
+  border-radius: var(--panel-radius);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.cover-entry:hover { opacity: .92; }
+[data-theme="abyssus"] .standalone-cover .cover-entry:hover { background: var(--accent); }
+/* Align the visible glyphs with the center of the button. */
+.cover-entry > span { transform: translateY(-.75px); }
+.cover-mark { display: flex; align-self: flex-end; margin-block-start: auto; padding-block-start: 20px; }
+@media (max-width: 600px) {
+  .standalone-cover { padding-block: 24px; }
+  .cover-intro { margin-block-start: clamp(40px, 12vh, 96px); }
+  .cover-mark .workspace-mark { width: 84px; height: 84px; }
+}

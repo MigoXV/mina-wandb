@@ -9,6 +9,7 @@ import {
   YAxis,
 } from "recharts";
 import { metricChart } from "../metric-series";
+import { embedded } from "../mount";
 import { runColor } from "./colors";
 import { panelTitle, type ChartSettings, type Metric, type VisualPanel } from "./model";
 
@@ -65,6 +66,7 @@ export function MetricPanel({
     return { ...chart, nonPositive };
   }, [metric, settings.axis, settings.smoothing, settings.logarithmic]);
   const seriesOwners = new Map(metric?.series.map(series => [series.id, series.runId]));
+  const axisTitle = settings.xLabel ?? (embedded ? "" : projected.axisLabel);
   const xLabel = (value: number) =>
     settings.axis === "timestamp"
       ? new Date(value).toLocaleTimeString([], {
@@ -100,7 +102,7 @@ export function MetricPanel({
           <ResponsiveContainer width="100%" height="100%">
             <LineChart
               data={projected.rows}
-              margin={{ top: 8, right: 8, bottom: 4, left: 0 }}
+              margin={{ top: 8, right: 8, bottom: embedded ? 4 : 12, left: 0 }}
               syncId={syncId}
               syncMethod="value"
             >
@@ -110,7 +112,8 @@ export function MetricPanel({
                 type="number"
                 domain={[settings.xMin ?? "dataMin", settings.xMax ?? "dataMax"]}
                 allowDataOverflow
-                label={settings.xLabel ? { value: settings.xLabel, position: "insideBottom", fill: "var(--text-secondary)" } : undefined}
+                label={axisTitle ? { value: axisTitle, position: embedded ? "insideBottom" : "insideBottomRight",
+                  fontSize: settings.fontSize ?? 11, fill: "var(--text-secondary)", ...(embedded ? {} : { offset: -8 }) } : undefined}
                 allowDecimals={
                   settings.axis === "timestamp"
                 }

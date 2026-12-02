@@ -6,10 +6,11 @@ import { sameProject, watchLive } from "./live";
 import { runColor } from "./charts/colors";
 import { VisualIcon } from "./charts/icon";
 import { WorkspaceMark } from "./charts/logo";
-import { navigate, projectHref, projectScope as scopeFromQuery, runHref, type RunTab } from "./navigation";
+import { navigate, projectDirectoryHref, projectHref, projectScope as scopeFromQuery, runHref, type RunTab } from "./navigation";
 import { tryCopy } from "./report-data";
 import { ShareLink } from "./reports";
-import { RunCharts, RunMenu } from "./run-charts";
+import { RunCharts } from "./run-charts";
+import { RunMenu } from "./run-menu";
 import { RunLogs } from "./run-logs";
 import { WorkspaceLink } from "./workspace-link";
 import "./run-detail.css";
@@ -92,56 +93,57 @@ export function RunDetail({ id, tab, workspaceHref, origin, workspaceControl, pr
   }, [id, entity, project]);
 
   const run = data?.run;
+  const runProject = run ?? projectScope;
   const backHref = origin?.startsWith("/?") && scopeFromQuery(new URLSearchParams(origin.slice(2)))
     ? origin
-    : run ? projectHref(run) : workspaceHref || "/";
-  const chartToolbar = tab === "charts" && !!run;
+    : run ? projectHref(run) : workspaceHref || projectDirectoryHref;
   const copyRun = <button onClick={async () => {
     const url = workspacePermalink(runHref(id, workspaceHref, tab));
     if (await tryCopy(url)) setCopied(true);
     else setLink(url);
   }}>复制 Run 链接</button>;
   const embeddedActions = embedded ? <>
-    {chartToolbar && <div className="run-menu-context">
-      <strong>{run.name}</strong><span className="status-chip" data-state={run.state}>{stateLabels[run.state]}</span>
-    </div>}
-    <WorkspaceLink href="/">Projects</WorkspaceLink>
+    <WorkspaceLink href={projectDirectoryHref}>Projects</WorkspaceLink>
     {run && <WorkspaceLink href={projectHref(run)}>当前 Project</WorkspaceLink>}
-    {chartToolbar && <WorkspaceLink href={backHref} back>返回工作台</WorkspaceLink>}
+    {run && <WorkspaceLink href={backHref} back>返回工作台</WorkspaceLink>}
     {workspaceControl}
     {copyRun}
   </> : undefined;
-  const tabs = <nav className="run-tabs" aria-label="Run 详情">
-          <WorkspaceLink aria-current={tab === "charts" ? "page" : undefined} href={runHref(id, workspaceHref)} origin={origin} replace>Charts</WorkspaceLink>
-          <WorkspaceLink aria-current={tab === "overview" ? "page" : undefined} href={runHref(id, workspaceHref, "overview")} origin={origin} replace>Overview</WorkspaceLink>
-          <WorkspaceLink aria-current={tab === "logs" ? "page" : undefined} href={runHref(id, workspaceHref, "logs")} origin={origin} replace>Logs</WorkspaceLink>
-        </nav>;
+  const tabs = <nav className="run-tabs" aria-label="运行详情">
+    {([["charts", "图表"], ["overview", "概览"], ["logs", "日志"]] as const).map(([key, label]) =>
+      <WorkspaceLink key={key} aria-current={tab === key ? "page" : undefined} href={runHref(id, workspaceHref, key)}
+        origin={origin} replace>{label}</WorkspaceLink>)}
+  </nav>;
+  const returnLink = <WorkspaceLink className="link-button run-back" href={backHref} back
+    aria-label="返回工作台">‹ 工作台</WorkspaceLink>;
   const title = <div className="run-detail-title">
-          <WorkspaceLink className="link-button run-back" href={backHref} back aria-label="返回工作台" title="返回工作台">
-            <VisualIcon name="move" />{tab !== "charts" && "工作台"}
-          </WorkspaceLink>
-          <span className="run-dot" aria-hidden="true" style={{ color: runColor(id) }} />
-          <h2>{run?.name ?? id}</h2>{run && <span className="status-chip" data-state={run.state}>{stateLabels[run.state]}</span>}
-          <div className="run-title-actions"><RunMenu label="运行操作">{embeddedActions ?? copyRun}</RunMenu></div>
-        </div>;
+    {embedded && <WorkspaceLink className="link-button run-back" href={backHref} back aria-label="返回工作台">
+      <VisualIcon name="move" />工作台
+    </WorkspaceLink>}
+    <span className="run-dot" aria-hidden="true" style={{ color: runColor(id) }} />
+    <h2 title={run?.name}>{run?.name ?? id}</h2>
+    {run && <span className="status-chip" data-state={run.state}>{stateLabels[run.state]}</span>}
+    <div className="run-title-actions"><RunMenu label="运行操作">{embeddedActions ?? copyRun}</RunMenu></div>
+  </div>;
   return <>
-    {!embedded && <header className="workspace-header run-app-header"><h1><WorkspaceMark />{tab === "charts" ? "Mina W&B" : "训练可视化"}</h1>
-      {run && <nav className="run-breadcrumbs" aria-label="运行路径">
-        <WorkspaceLink href="/">Projects</WorkspaceLink><span aria-hidden="true">/</span>
-        <WorkspaceLink href={projectHref(run)}>{run.entity}/{run.project}</WorkspaceLink>
-      </nav>}{chartToolbar && title}{workspaceControl}</header>}
-    <main className="run-detail" data-chart-toolbar={chartToolbar} data-embedded={embedded || undefined}>
-      {!chartToolbar && <div className="run-detail-header">
-        {(tab !== "charts" || !embedded) && title}
+    {!embedded && <header className="workspace-header"><h1><WorkspaceMark />Mina W&amp;B</h1>{workspaceControl}</header>}
+    <main className="run-detail" data-embedded={embedded || undefined}>
+      <div className={embedded ? "run-detail-header" : "run-detail-header standalone-run-header"}>
+        {!embedded && <nav className="run-breadcrumbs" aria-label="运行路径">
+          {returnLink}
+          {runProject && <WorkspaceLink href={projectHref(runProject)}>
+            {runProject.entity} / {runProject.project}
+          </WorkspaceLink>}
+        </nav>}
+        {title}
         {tabs}
-      </div>}
+      </div>
       <div className="run-detail-content" data-tab={tab} role="region" aria-label={tab === "charts" ? "图表内容" : tab === "logs" ? "运行日志" : "运行概览"} tabIndex={0}>
         {error && <p role="alert" className="notice">{error}</p>}
         {!run && !error && <p role="status" className="notice">正在读取 Run…</p>}
         {run && tab === "overview" && <RunOverview run={run} />}
-        {run && tab === "logs" && <RunLogs id={id} />}
-        {run && <div hidden={tab !== "charts"}><RunCharts navigation={chartToolbar ? tabs : undefined}
-          workspaceActions={embeddedActions} run={run} metrics={data.metrics} visuals={data.visuals} /></div>}
+        {run && tab === "logs" && <RunLogs id={run.id} />}
+        {run && <div hidden={tab !== "charts"}><RunCharts run={run} metrics={data.metrics} visuals={data.visuals} /></div>}
       </div>
     </main>
     {link && <ShareLink url={link} onClose={() => setLink("")} />}

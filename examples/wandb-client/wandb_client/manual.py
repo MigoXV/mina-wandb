@@ -114,8 +114,6 @@ class ManualRun:
 
     def perform(self, action: str, operation: Callable):
         with self.lock:
-            if not self.admin:
-                raise HTTPException(422, "请配置 MINA_WANDB_ADMIN_KEY 后开始")
             if action == "start" and self.worker:
                 raise HTTPException(409, "已有进行中的 Run")
             if action != "start" and not self.worker:
@@ -140,9 +138,9 @@ class ManualRun:
         run_id = f"fixture-manual-{suffix}-run"
         identity = {"entity": ENTITY, "project": project}
         self.state = {"status": "idle"}
+        headers = {"Authorization": f"Bearer {self.admin}"} if self.admin else {}
         with self.client() as client:
-            record = self.request(client, "POST", "/api/v1/runs",
-                                  headers={"Authorization": f"Bearer {self.admin}"},
+            record = self.request(client, "POST", "/api/v1/runs", headers=headers,
                                   json={**identity, "id": run_id, "name": "手动仿真训练"})
         self.state.update(project=project, project_name=project, project_url=f"{self.target}/?{urlencode(identity)}",
                           count=0, step=0, confirmed_step=None, sample=None)

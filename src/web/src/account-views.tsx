@@ -345,7 +345,7 @@ function TaskViews({ scope, children }: { scope: ProjectKey; children: ReactNode
   if (!path)
     return (
       <>
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert" className="workspace-feedback">{error}</p>}
         {children}
       </>
     );

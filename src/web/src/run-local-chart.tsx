@@ -16,10 +16,22 @@ export function LocalTableChart({ template, table }: { template: Template; table
       if (closed || !spec || typeof spec !== "object") return;
       type Specification = Parameters<typeof embed>[1];
       const values = table.data.map(row => Object.fromEntries(table.columns.map((column, index) => [column, row[index]])));
-      const result = await embed(element, { background: "transparent", ...spec, data: { values }, width: "container", height: 230 } as Specification,
-        { actions: false, defaultStyle: false, renderer: "svg" });
+      const result = await embed(element, {
+        background: "transparent", ...spec, data: { values }, width: "container", height: "container",
+        autosize: { type: "fit", contains: "padding" },
+      } as Specification, { actions: false, defaultStyle: false, renderer: "svg" });
       if (closed) result.finalize();
-      else { cleanup = result.finalize; setError(""); }
+      else {
+        const resize = new ResizeObserver(() => {
+          if (element.clientWidth && element.clientHeight) {
+            void result.view.width(element.clientWidth).height(element.clientHeight).resize().runAsync()
+              .catch(cause => { if (!closed) setError((cause as Error).message); });
+          }
+        });
+        resize.observe(element);
+        cleanup = () => { resize.disconnect(); result.finalize(); };
+        setError("");
+      }
     };
     void read().catch(cause => { if (!closed) setError((cause as Error).message); });
     return () => { closed = true; cleanup?.(); };

@@ -9,8 +9,10 @@ from urllib.parse import quote
 
 
 from fastapi import HTTPException, Request
+from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from mina_wandb.project_names import ProjectKey
 from mina_wandb.storage import finite, parse_record
 from mina_wandb.visuals import MAX_MEDIA, media_type, settings_from_config, valid_media
 from mina_wandb.web.table_uploads import install_table_uploads
@@ -19,6 +21,14 @@ logger = logging.getLogger(__name__)
 
 FEATURES = {"serverInfo": {"cliVersionInfo": {"max_cli_version": "0.28.0"}, "features": [], "latestLocalVersion": "0.90.0"}}
 SDK_METADATA_FILES = {"config.yaml", "requirements.txt", "wandb-metadata.json", "wandb-summary.json", "output.log"}
+SDK_PLACEHOLDER_KEY = "0" * 40
+
+
+class Registration(BaseModel):
+    id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")
+    entity: ProjectKey = "mina"
+    project: ProjectKey
+    name: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 def stream_part(files, name):
@@ -85,11 +95,15 @@ def public_config(raw):
 def install_wandb(app, store, auth, bounded_json):
     table_operations = install_table_uploads(app, store, auth, upload_url, upload_granted)
 
-    def bound_run(request, entity, project, key):
+    def bound_run(request, entity, project, key, *, allow_missing=False):
+        if not isinstance(key, str) or not key:
+            raise HTTPException(422, "无效的 Run ID")
         auth.run_writer(request, key)
         run = store.run(key)
+        if run is None and allow_missing:
+            return None
         if run is None or (run["entity"], run["project"]) != (entity, project):
-            raise HTTPException(403, "凭据与运行路径不匹配")
+            raise HTTPException(403, "运行与请求路径不匹配")
         return run
 
     def gql(request, body):
@@ -98,7 +112,7 @@ def install_wandb(app, store, auth, bounded_json):
         variables = body.get("variables") or {}
         if not isinstance(variables, dict) or not isinstance(query, str):
             raise HTTPException(422, "无效的 GraphQL 请求")
-        key = auth.run_writer(request)
+        auth.run_writer(request)
         if not operation:
             named = re.match(r"\s*(?:query|mutation)\s+([A-Za-z_][A-Za-z_0-9]*)", query)
             operation = named[1] if named else ""
@@ -110,18 +124,31 @@ def install_wandb(app, store, auth, bounded_json):
                     "apiKeys": {"edges": []}, "admin": False}}
         if operation == "ArtifactType":
             return {"project": {"artifact": None}}
+        if operation == "OrganizationCoreWeaveOrganizationID":
+            return {"entity": {"organization": None}}
         if operation in {"UpsertBucket", "UpsertRun"}:
             run_id = variables.get("name") or variables.get("run") or variables.get("id")
-            run = bound_run(request, variables.get("entity"), variables.get("project") or variables.get("model"), run_id)
+            entity = variables.get("entity")
+            project = variables.get("project") or variables.get("model")
             display = variables.get("displayName") or variables.get("display_name")
-            if display is not None and (not isinstance(display, str) or not 1 <= len(display) <= 200):
-                raise HTTPException(422, "名称无效")
+            try:
+                registration = Registration(id=run_id, entity=entity if entity is not None else "mina",
+                                            project=project, name=display)
+            except ValidationError as exc:
+                raise HTTPException(422, "无效的 Run ID、Entity、Project 或显示名称") from exc
+            if auth.admin is None:
+                run = store.register(registration.id, registration.entity, registration.project, registration.name)
+            else:
+                run = bound_run(request, registration.entity, registration.project, registration.id)
             store.activate(run_id, display, public_config(variables.get("config")))
             store.set_visual_settings(run_id, settings_from_config(variables.get("config")))
             return {"upsertBucket": {"bucket": identity(store.run(run_id)), "inserted": run["state"] == "registered"}}
         if operation in {"RunResumeStatus", "RunResumeStatusWithRunQueues"}:
             run_id = variables.get("name") or variables.get("run")
-            run = bound_run(request, variables.get("entity"), variables.get("project"), run_id)
+            entity = variables.get("entity") or "mina"
+            run = bound_run(request, entity, variables.get("project"), run_id, allow_missing=auth.admin is None)
+            if run is None:
+                return {"model": {"bucket": None}}
             count = store.count(run_id)
             events, logs = store.stream_counts(run_id)
             bucket = ({

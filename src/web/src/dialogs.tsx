@@ -6,8 +6,8 @@ import { VisualIcon } from "./charts/icon";
 import { panelTitle, type ChartSettings, type PanelOptions, type VisualPanel } from "./charts/model";
 import { MetricPanel } from "./charts/panel";
 
-export function Modal({ title, children, onClose, className = "", closeDisabled, initialFocus }: {
-  title: string; children: ReactNode; onClose: () => void; className?: string; closeDisabled?: boolean;
+export function Modal({ title, children, onClose, className = "", closeDisabled, initialFocus, captureEscape }: {
+  title: string; children: ReactNode; onClose: () => void; className?: string; closeDisabled?: boolean; captureEscape?: boolean;
   initialFocus?: RefObject<HTMLElement | null>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -23,7 +23,17 @@ export function Modal({ title, children, onClose, className = "", closeDisabled,
   }, [initialFocus]);
   return (
     <dialog ref={ref} aria-label={title} className={`workspace-dialog ${className}`}
-      onCancel={event => { event.preventDefault(); if (!closeDisabled) onClose(); }}>
+      onKeyDown={captureEscape ? event => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!closeDisabled) onClose();
+      } : undefined}
+      onCancel={event => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        if (!closeDisabled) onClose();
+      }}>
       <header><h2>{title}</h2>
         <button type="button" className="icon-button" aria-label="关闭"
           disabled={closeDisabled} onClick={onClose}><VisualIcon name="close" /></button>

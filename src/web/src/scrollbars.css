@@ -1,0 +1,42 @@
+:root {
+  /* The Bokeh document also uses this sheet without the app's theme tokens. */
+  --scrollbar-thumb: var(--av-rampart-shade, #637774);
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+:root[data-theme="abyssus"] {
+  --scrollbar-thumb: var(--av-startrace);
+}
+
+:root, * {
+  scrollbar-width: thin;
+}
+
+@supports not (scrollbar-width: thin) {
+  @media not all and (forced-colors: active) {
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background-color: var(--scrollbar-thumb);
+      border-radius: 4px;
+    }
+
+    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-button {
+      display: none;
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  :root, * {
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+  }
+}

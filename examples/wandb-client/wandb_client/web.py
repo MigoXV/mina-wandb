@@ -15,7 +15,7 @@ from typing import Annotated
 from starlette.concurrency import run_in_threadpool
 
 from .manual import ManualRun
-from .runner import CheckInput, CheckStopped, Mode, run_checks
+from .runner import CheckInput, CheckStopped, run_checks
 
 STATIC = Path(__file__).with_name("static")
 TOKENS = Path(__file__).resolve().parents[3] / "src" / "web" / "src" / "tokens.css"
@@ -58,7 +58,7 @@ def create_app(target, admin):
 
     @app.get("/api/config")
     def config():
-        return {"target": target, "has_admin": bool(admin)}
+        return {"target": target}
 
     def require_same_origin_json(request: Request):
         origin = request.headers.get("origin")
@@ -69,14 +69,10 @@ def create_app(target, admin):
 
     @app.post("/api/checks", dependencies=[Depends(require_same_origin_json)])
     def checks(options: CheckInput):
-        if options.mode == Mode.full and not admin:
-            raise HTTPException(422, "请配置 MINA_WANDB_ADMIN_KEY 后运行完整测试")
         return run_checks(target, options, admin)
 
     @app.post("/api/checks/stream", dependencies=[Depends(require_same_origin_json)])
     def checks_stream(options: CheckInput):
-        if options.mode == Mode.full and not admin:
-            raise HTTPException(422, "请配置 MINA_WANDB_ADMIN_KEY 后运行完整测试")
         events = Queue()
         stop = Event()
         job_id = uuid4().hex

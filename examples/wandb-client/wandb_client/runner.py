@@ -142,8 +142,6 @@ def normalize_target(value):
 def run_checks(target, options, admin, emit=None, stop=None):
     from .scenarios import check_service, full, read_only
 
-    if options.mode == Mode.full and not admin:
-        raise ValueError("请配置 MINA_WANDB_ADMIN_KEY 后运行完整测试")
     start = monotonic()
     with httpx.Client(base_url=target, timeout=5, trust_env=False, follow_redirects=False) as client:
         suite = Suite(client, emit, stop)

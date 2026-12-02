@@ -16,6 +16,11 @@ export type Project = ProjectKey & {
   run_count: number;
   last_run_at: string | null;
 };
+export type ProjectSummary = {
+  project_count: number;
+  run_count: number;
+  recent_run: (ProjectKey & Pick<Run, "id" | "name">) | null;
+};
 export type Point = { step: number; sdk_step?: number; timestamp: number | null; value: number; offset: number };
 export type MetricSummary = { metric: string; points: number };
 export type Page<T, Cursor = string> = { items: T[]; next_cursor: Cursor | null };

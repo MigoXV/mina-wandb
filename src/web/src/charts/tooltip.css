@@ -1,0 +1,38 @@
+.native-chart-tooltip,
+.recharts-default-tooltip,
+.bk-Tooltip,
+#vg-tooltip-element {
+  background: var(--surface) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: var(--av-radius-sm) !important;
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--text-primary) 10%, transparent) !important;
+  padding: 7px 10px !important;
+  font-size: 12px;
+  line-height: 1.45;
+  max-inline-size: min(320px, calc(100vw - 40px));
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .native-chart-tooltip,
+  .recharts-default-tooltip,
+  .bk-Tooltip,
+  #vg-tooltip-element {
+    background: color-mix(in srgb, var(--surface) 84%, transparent) !important;
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+}
+
+.native-chart-tooltip > div { display: flex; justify-content: space-between; gap: 4px 12px; }
+.native-chart-tooltip > div + div { margin-block-start: 2px; }
+.native-chart-tooltip > strong { display: block; margin-block-end: 4px; font-weight: 600; }
+.native-chart-tooltip > div > b { flex: none; font-variant-numeric: tabular-nums; }
+.native-chart-tooltip .tooltip-run-label { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.native-chart-tooltip .run-dot { flex: none; width: 6px; height: 6px; }
+.native-chart-tooltip > p { margin: 0 0 3px; color: var(--text-secondary); }
+.recharts-default-tooltip :is(.recharts-tooltip-label, .recharts-tooltip-item),
+#vg-tooltip-element :is(.key, .value) { color: var(--text-primary) !important; }
+.bk-Tooltip { opacity: 1 !important; }
