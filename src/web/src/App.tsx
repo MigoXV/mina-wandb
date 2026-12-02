@@ -14,17 +14,18 @@ import { WorkspaceMark } from "./charts/logo";
 import { defaultSettings, panelSources, panelTitle, type ChartSettings, type VisualPanel } from "./charts/model";
 import { ChartDefaultsDialog, CurveAnalysis, Modal, SettingsDialog } from "./dialogs";
 import { connectLive, sameProject, watchLive } from "./live";
-import { compareHref, localHref, navigate, projectHref, projectPath, projectScope, runHref, sdkRoute, useWorkspaceUrl } from "./navigation";
+import { compareHref, localHref, navigate, projectDirectoryHref, projectHref, projectPath, projectScope, runHref, sdkRoute, useWorkspaceUrl } from "./navigation";
 import { ProjectDirectory, ProjectEditor } from "./projects";
 import { ReportDialog, SharedWorkspace, ShareLink } from "./reports";
 import { addToReport, makeShare, tryCopy, type ReportDraft } from "./report-data";
-import { RunMenu } from "./run-charts";
+import { RunMenu } from "./run-menu";
 import { RunDetail } from "./run-detail";
 import { ProjectPanel } from "./project-panel";
 import type { VisualBrowse } from "./run-visual-card";
 import { SectionHeading } from "./section-heading";
 import { moveSection, useSectionReorder } from "./section-reorder";
 import { SectionPage } from "./section-page";
+import { StandaloneCover } from "./standalone-cover";
 import { WorkspaceLink } from "./workspace-link";
 import { freezePanel, newPanelId, usePreference } from "./workspace-state";
 
@@ -72,6 +73,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
   const [hiddenPanels, setHiddenPanels] = usePreference<string[]>("hidden-panels" + projectResource, []);
   const [storedGroupOrder, setGroupOrder] = usePreference<string[]>("section-order" + projectResource, []);
   const [visualBrowsing, setVisualBrowsing] = useState(new Map<string, VisualBrowse>());
+  const [focusedRuns, setFocusedRuns] = useState(new Map<string, string>());
   const [sampleOffsets, setSampleOffsets] = useState(new Map<string, number>());
   const [report, setReport] = usePreference<ReportDraft>("report-draft", { title: "", items: [] });
   const [modal, setModal] = useState<Dialog>();
@@ -266,7 +268,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
   useEffect(() => {
     if (!current || modal || drawerOpen || inactive) return;
     function dismissFullscreen(event: KeyboardEvent) {
-      if (event.key === "Escape" && !document.querySelector(":is(.panel-menu, .run-action-menu):popover-open")) closeFull();
+      if (event.key === "Escape" && !document.querySelector("dialog[open], :is(.panel-menu, .run-action-menu):popover-open")) closeFull();
     }
     window.addEventListener("keydown", dismissFullscreen);
     return () => window.removeEventListener("keydown", dismissFullscreen);
@@ -336,6 +338,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
   }
   const panelProps = {
     defaults, workspaceHref: workspaceUrl, origin: localHref(url), browsing: visualBrowsing,
+    focusedRuns, onFocusRun: (panel: string, run: string) => setFocusedRuns(current => new Map(current).set(panel, run)),
     onBrowse: (source: string, browse: VisualBrowse) => {
       recordSample(source, browse.offset);
       setVisualBrowsing(current => new Map(current).set(source, browse));
@@ -390,7 +393,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
       </div>
     </>
   );
-  const projectDirectory = <WorkspaceLink className="link-button" href="/">‹ Projects</WorkspaceLink>;
+  const projectDirectory = <WorkspaceLink className="link-button" href={projectDirectoryHref}>{embedded ? "‹ Projects" : "‹ 项目目录"}</WorkspaceLink>;
   const projectIdentity = <div>
     <h2>{project?.name ?? scope.project}</h2>
     {project?.description && <p title={project.description}>{project.description}</p>}
@@ -409,9 +412,6 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     <>
       {!embedded && <div className="workspace-top"><header className="workspace-header">
         <h1><WorkspaceMark />Mina W&amp;B</h1>
-        <div className="project-context">
-          {projectDirectory}{projectIdentity}{editProject}
-        </div>
         <div className="header-actions">
           {reportActions}{workspaceControl}{mobileRuns}
         </div>
@@ -427,6 +427,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
             </div>
           </div> : <div className="toolbar">
             {embedded && <div className="project-context embedded-project-context">{projectDirectory}{projectIdentity}{mobileRuns}</div>}
+            {!embedded && <div className="project-context standalone-project-context">{projectDirectory}{projectIdentity}{editProject}</div>}
             <label className="search-control metric-search">
               <VisualIcon name="search" />
               <input type="search" aria-label="搜索面板" value={metricSearch} placeholder="搜索面板，支持 /正则/"
@@ -462,7 +463,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
                         if (filter) setSearchOverrides(current => new Map(current).set(group, !open));
                         else setGroupOverrides(current => ({...current, [group]: !open}));
                       }} />
-                    {open && <div className="chart-grid section-panel-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>{visible.map(panel =>
+                    {open && <div className="chart-grid section-panel-grid panel-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>{visible.map(panel =>
                       <ProjectPanel key={panel.id} panel={panel} runs={runsFor(panel)} sources={sourcesFor(panel)} {...panelProps} />)}</div>}
                   </section>
                 }</SectionPage>;
@@ -571,13 +572,14 @@ function WorkspaceRoutes() {
     url.searchParams.set("project", route.project);
   }
   const share = url.searchParams.get("share");
-  const live = !share;
   const scope = projectScope(url.searchParams);
   const runId = route?.run ?? /^\/runs\/([A-Za-z0-9_-]{1,128})\/?$/.exec(url.pathname)?.[1];
   const tabParam = url.searchParams.get("tab");
   const tab = tabParam === "overview" || tabParam === "logs" ? tabParam : "charts";
   const legacyComparison = !runId && !scope && url.searchParams.has("run");
   const legacyList = !runId && !scope && url.searchParams.get("view") === "runs";
+  const cover = !embedded && url.pathname === "/" && !scope && !runId && !legacyComparison && !legacyList && !share;
+  const live = !share && !cover;
   const origin: string | undefined = runId ? history.state?.workspaceOrigin : undefined;
   const [theme, setTheme] = useState(() => {
     const current = embedded ? parent.document.documentElement.dataset.theme : localStorage.getItem("mina-wandb-theme");
@@ -610,6 +612,7 @@ function WorkspaceRoutes() {
   if (legacyComparison || legacyList) {
     return <LegacyDirectoryLink key={path} selection={JSON.stringify(url.searchParams.getAll("run"))} />;
   }
+  if (cover) return <StandaloneCover themeControl={workspaceControl} />;
   if (!runId && !scope) return <ProjectDirectory themeControl={workspaceControl} />;
   return <AccountViews scope={scope}>
     {scope && <div className="workbench-route" data-embedded={embedded || undefined} hidden={!!runId} inert={!!runId}>
@@ -624,7 +627,7 @@ function LegacyDirectoryLink({ selection }: { selection: string }) {
   useEffect(() => {
     const ids = [...new Set<string>((JSON.parse(selection) as string[]).filter(Boolean))];
     if (!ids.length || ids.length > 50 || ids.some(id => !/^[A-Za-z0-9_-]{1,128}$/.test(id))) {
-      navigate("/", { replace: true });
+      navigate(projectDirectoryHref, { replace: true });
       return;
     }
     const controller = new AbortController();
@@ -633,14 +636,14 @@ function LegacyDirectoryLink({ selection }: { selection: string }) {
       if (signal.aborted) return;
       const first = runs[0];
       if (!runs.every(run => sameProject(run, first))) {
-        navigate("/", { replace: true });
+        navigate(projectDirectoryHref, { replace: true });
         return;
       }
       const query = new URLSearchParams();
       ids.forEach(id => query.append("run", id));
       navigate(projectHref(first) + "&" + query, { replace: true });
     }, () => {
-      if (!signal.aborted) navigate("/", { replace: true });
+      if (!signal.aborted) navigate(projectDirectoryHref, { replace: true });
     });
     return () => controller.abort();
   }, [selection]);

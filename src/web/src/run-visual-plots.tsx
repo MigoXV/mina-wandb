@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 import { runColor } from "./charts/colors";
+import { barHoverCursor } from "./charts/appearance";
 import { asObject, number, type TableData, type VisualDefinition } from "./run-visual-data";
 
 export function Histogram({ value }: { value: unknown }) {
@@ -12,7 +13,7 @@ export function Histogram({ value }: { value: unknown }) {
     <BarChart data={data}><CartesianGrid stroke="var(--border)" vertical={false} />
       <XAxis dataKey="bin" tick={{ fill: "var(--text-secondary)", fontSize: 10 }} />
       <YAxis tick={{ fill: "var(--text-secondary)", fontSize: 10 }} />
-      <Tooltip /><Bar dataKey="count" name="计数" fill="var(--accent-strong)" isAnimationActive={false} />
+      <Tooltip cursor={barHoverCursor} /><Bar dataKey="count" name="计数" fill="var(--accent-strong)" isAnimationActive={false} />
     </BarChart>
   </ResponsiveContainer></div>;
 }
@@ -73,9 +74,12 @@ export function TableChart({ table, definition }: { table: TableData; definition
   const bar = /\/bar\/|feature_importances|class_proportions|\/metrics\//.test(spec);
   const scatter = /\/scatter\/|residuals_plot|outliers/.test(spec);
   const histogram = /\/histogram\//.test(spec);
-  const xIndex = fieldIndex(table, fields.x || fields.label || fields.value,
+  const recall = table.columns.findIndex(name => name.toLowerCase() === "recall");
+  const precision = table.columns.findIndex(name => name.toLowerCase() === "precision");
+  const precisionRecall = spec.includes("/area-under-curve/") && recall >= 0 && precision >= 0;
+  const xIndex = precisionRecall ? recall : fieldIndex(table, fields.x || fields.label || fields.value,
     ["step", "x", "label", "class", "Feature", "Metric", "false_positive_rate", "recall"], 0);
-  const yIndex = fieldIndex(table, fields.y || (bar ? fields.value : fields.lineVal),
+  const yIndex = precisionRecall ? precision : fieldIndex(table, fields.y || (bar ? fields.value : fields.lineVal),
     ["value", "lineVal", "height", "y", "true_positive_rate", "precision"], 1);
   const groupIndex = fieldIndex(table, fields.stroke || fields.class || fields.lineKey || fields.color, ["class", "lineKey", "series"]);
   const points = table.data.flatMap(row => {
@@ -96,9 +100,16 @@ export function TableChart({ table, definition }: { table: TableData; definition
   if (!points.some(point => point.y !== undefined)) return <p className="notice">没有可绘制的数值。</p>;
   const names = [...new Set(points.map(point => point.group))];
   const category = bar ? "category" : "number";
-  const axis = <XAxis type={category} dataKey="x" name={table.columns[xIndex]} tick={{ fill: "var(--text-secondary)", fontSize: 11 }} />;
+  const xTitle = precisionRecall ? "Recall" : definition.strings["x-axis-title"];
+  const yTitle = precisionRecall ? "Precision" : definition.strings["y-axis-title"];
+  const axis = <XAxis type={category} dataKey="x" name={xTitle || table.columns[xIndex]}
+    height={xTitle ? 38 : undefined}
+    label={xTitle ? { value: xTitle, position: "insideBottomRight", fontSize: 11, fill: "var(--text-secondary)" } : undefined}
+    tick={{ fill: "var(--text-secondary)", fontSize: 11 }} />;
   const common = <><CartesianGrid stroke="var(--border)" vertical={false} />{axis}<YAxis type="number"
-    tick={{ fill: "var(--text-secondary)", fontSize: 11 }} /><Tooltip /></>;
+    width={yTitle ? 48 : undefined}
+    label={yTitle ? { value: yTitle, angle: -90, position: "insideLeft", fontSize: 11, fill: "var(--text-secondary)" } : undefined}
+    tick={{ fill: "var(--text-secondary)", fontSize: 11 }} /><Tooltip cursor={bar ? barHoverCursor : undefined} /></>;
   const lines = new Map<string | number, Record<string, number | string>>();
   for (const point of points) {
     const row = lines.get(point.x) ?? { x: point.x };

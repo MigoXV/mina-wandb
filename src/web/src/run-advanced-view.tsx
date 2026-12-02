@@ -1,16 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { chartPalette, watchChartPalette } from "./charts/appearance";
 import { runColor } from "./charts/colors";
 import { asObject, number, type VisualKind } from "./run-visual-data";
-
-function palette(host: HTMLElement) {
-  const style = getComputedStyle(host);
-  return {
-    background: style.getPropertyValue("--surface").trim(),
-    text: style.getPropertyValue("--text-primary").trim(),
-    grid: style.getPropertyValue("--border").trim(),
-    accent: style.getPropertyValue("--accent-strong").trim(),
-  };
-}
+import scrollbarStyles from "./scrollbars.css?raw";
+import tooltipStyles from "./charts/tooltip.css?raw";
 
 function items(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
@@ -36,6 +29,12 @@ function BokehView({ href }: { href: string }) {
   const [error, setError] = useState("");
   const [status, setStatus] = useState<{ href: string; result: string }>();
   const iframe = useRef<HTMLIFrameElement>(null);
+  const ready = status?.href === href && status.result === "ready";
+  useEffect(() => {
+    const frame = iframe.current;
+    if (!ready || !frame) return;
+    return watchChartPalette(frame, palette => frame.contentWindow?.postMessage({ minaChartPalette: palette }, "*"));
+  }, [ready]);
   useEffect(() => {
     function receive(event: MessageEvent) {
       const result = asObject(event.data).minaBokeh;
@@ -61,12 +60,64 @@ function BokehView({ href }: { href: string }) {
       const encoded = JSON.stringify(doc, (key, value: unknown) => /(?:^|_)line_dash$/.test(key) ? [] : value)
         .replaceAll("<", "\\u003c");
       const script = library.default.replace(/<\/script/gi, "<\\/script");
+      const colors = JSON.stringify(chartPalette(document.documentElement)).replaceAll("<", "\\u003c");
       const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"
         content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:">
-        <style>body{margin:4px}#plot{width:100%}</style></head><body><div id="plot"></div><script>${script}</script>
+        <style>${scrollbarStyles}${tooltipStyles}
+          :root{--av-radius-sm:6px}
+          body{margin:4px;background:transparent;color:var(--text-primary)}
+          html.fit-plot{overflow:hidden}#plot{width:100%}
+          .bk-Tooltip{--tooltip-arrow-color:var(--border-strong)!important;--tooltip-arrow-inner-color:var(--surface)!important}
+        </style></head><body><div id="plot"></div><script>${script}</script>
         <script>const doc=${encoded};
-        Promise.resolve().then(()=>Bokeh.embed.embed_item({doc,root_id:doc.roots[0].id,target_id:"plot"}))
-          .then(()=>parent.postMessage({minaBokeh:"ready"},"*"))
+        const rootId=doc.roots[0].id;
+        const page=document.documentElement;
+        function applyTheme(model, colors) {
+          page.style.colorScheme=colors.scheme;
+          for (const [name, value] of Object.entries({
+            "--surface":colors.background, "--text-primary":colors.text, "--text-secondary":colors.muted,
+            "--border":colors.grid, "--border-strong":colors.border, "--bokeh-icon-color":colors.muted,
+            "--bokeh-icon-color-disabled":colors.grid,
+          })) page.style.setProperty(name,value);
+          if (!model) return;
+          for (const node of new Set([model, ...model.references()])) {
+            const properties=node.properties;
+            const theme={
+              axis_line_color:colors.border, major_tick_line_color:colors.muted, minor_tick_line_color:colors.border,
+              major_label_text_color:colors.muted, axis_label_text_color:colors.text,
+              grid_line_color:colors.grid, minor_grid_line_color:colors.grid,
+              label_text_color:colors.text, title_text_color:colors.text,
+            };
+            if (properties.x_range && properties.y_range) Object.assign(theme,{
+              background_fill_color:colors.background, border_fill_color:colors.background,
+              outline_line_color:colors.grid, border_line_color:colors.grid,
+            });
+            if (node.type==="Title") theme.text_color=colors.text;
+            const patch=Object.fromEntries(Object.entries(theme).filter(([key]) => properties[key] && node[key]!=null));
+            if (Object.keys(patch).length) node.setv(patch);
+          }
+        }
+        const colors=${colors};
+        applyTheme(null,colors);
+        Promise.resolve().then(()=>Bokeh.embed.embed_item({doc,root_id:rootId,target_id:"plot"}))
+          .then(views=>{
+            const model=views.get_by_id(rootId)?.model;
+            applyTheme(model,colors);
+            window.addEventListener("message",event=>{
+              if(event.source===parent && event.data?.minaChartPalette) applyTheme(model,event.data.minaChartPalette);
+            });
+            if(model?.properties.x_range && model.properties.y_range){
+              const fit=()=>{
+                const width=window.innerWidth-8, height=window.innerHeight-8;
+                if(width>0 && height>0)model.setv({width,height,sizing_mode:"fixed",width_policy:"fixed",height_policy:"fixed",
+                  min_width:null,min_height:null,max_width:null,max_height:null,aspect_ratio:null});
+              };
+              page.classList.add("fit-plot");
+              fit();
+              window.addEventListener("resize",fit);
+            }
+            parent.postMessage({minaBokeh:"ready"},"*");
+          })
           .catch(()=>parent.postMessage({minaBokeh:"failed"},"*"));</script></body></html>`;
       if (!signal.aborted) { setFrame({ html, href }); setError(""); }
     }
@@ -171,7 +222,7 @@ async function drawObject(host: HTMLElement, response: Response, extension: stri
       if (url.startsWith("data:") || url.startsWith("blob:")) return url;
       throw new Error("此 3D 模型引用了未包含在载荷里的资源。");
     });
-    const colors = palette(host);
+    const colors = chartPalette(host);
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 5000);
     const group = new THREE.Group();
@@ -285,7 +336,7 @@ function Drawing({ kind, href, extension }: { kind: VisualKind; href: string; ex
       if (kind === "molecule") {
         const { Stage } = await import("ngl");
         if (signal.aborted) return;
-        const stage = new Stage(element, { backgroundColor: palette(element).background, workerDefault: false });
+        const stage = new Stage(element, { backgroundColor: chartPalette(element).background, workerDefault: false });
         const blob = await response.blob();
         const component = await stage.loadFile(blob, { ext: extension, defaultRepresentation: true }).catch(cause => {
           stage.dispose();
@@ -294,7 +345,8 @@ function Drawing({ kind, href, extension }: { kind: VisualKind; href: string; ex
         if (component) stage.autoView();
         const size = new ResizeObserver(() => stage.handleResize());
         size.observe(element);
-        return () => { size.disconnect(); stage.dispose(); };
+        const stopTheme = watchChartPalette(element, colors => stage.setParameters({ backgroundColor: colors.background }));
+        return () => { stopTheme(); size.disconnect(); stage.dispose(); };
       }
       const { default: plotly } = await import("plotly.js-dist-min");
       if (signal.aborted) return;
@@ -303,14 +355,37 @@ function Drawing({ kind, href, extension }: { kind: VisualKind; href: string; ex
         Object.keys(trace).length && !/(map|geo|choropleth)/i.test(String(trace.type ?? "")) && !trace.source);
       if (!traces.length) throw new Error("此 Plotly 文件没有可绘制的序列。");
       const layout = asObject(payload.layout);
-      const colors = palette(element);
+      const colors = chartPalette(element);
       const { images: _images, template: _template, ...safeLayout } = layout;
       void _images; void _template;
-      await plotly.newPlot(element, traces, { ...safeLayout, shapes: items(layout.shapes).map(solidPlotlyLine), autosize: true, width: undefined,
+      const margins = asObject(layout.margin);
+      await plotly.newPlot(element, traces, { ...safeLayout, shapes: items(layout.shapes).map(solidPlotlyLine),
+        autosize: true, width: undefined, height: undefined,
+        margin: { ...margins, t: number(margins.t) ?? (layout.title ? 40 : 16), b: number(margins.b) ?? 40 },
         paper_bgcolor: colors.background, plot_bgcolor: colors.background,
         font: { ...asObject(layout.font), color: colors.text } }, { responsive: true, displaylogo: false, showLink: false,
         modeBarButtonsToRemove: ["sendDataToCloud"] });
-      return () => plotly.purge(element);
+      const resize = new ResizeObserver(() => {
+        if (element.clientWidth && element.clientHeight) void plotly.Plots.resize(element).catch(() => {});
+      });
+      resize.observe(element);
+      const axisNames = new Set([...Object.keys(safeLayout).filter(key => /^(x|y)axis\d*$/.test(key)),
+        ...traces.flatMap(trace => Array.isArray(trace.x) || Array.isArray(trace.y)
+          ? [String(trace.xaxis ?? "x").replace(/^x/, "xaxis"), String(trace.yaxis ?? "y").replace(/^y/, "yaxis")] : [])]);
+      const stopTheme = watchChartPalette(element, colors => {
+        const rgb = colors.background.slice(1).match(/.{2}/g)?.map(channel => parseInt(channel, 16)).join(",");
+        const axisStyles = [...axisNames].flatMap(axis => [
+          [axis + ".gridcolor", colors.grid], [axis + ".zerolinecolor", colors.border], [axis + ".linecolor", colors.border],
+          [axis + ".tickfont.color", colors.muted], [axis + ".title.font.color", colors.text],
+        ]);
+        void plotly.relayout(element, {
+          paper_bgcolor: colors.background, plot_bgcolor: colors.background, "font.color": colors.text,
+          "hoverlabel.bgcolor": rgb ? "rgba(" + rgb + ",0.84)" : colors.background,
+          "hoverlabel.bordercolor": colors.border, "hoverlabel.font.color": colors.text,
+          ...Object.fromEntries(axisStyles),
+        }).catch(() => {});
+      });
+      return () => { stopTheme(); resize.disconnect(); plotly.purge(element); };
     }
     void draw(container).then(cleanup => {
       if (signal.aborted) cleanup?.();

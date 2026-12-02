@@ -35,7 +35,7 @@ function render(state) {
   start.hidden = active;
   log.hidden = finish.hidden = !active;
   increment.disabled = needsRestart;
-  start.disabled = !config?.has_admin;
+  start.disabled = !config;
   switch (state.status) {
     case "active":
       status.textContent = state.count === 0 ? "Run 已启动，可以上报第一条日志。"
@@ -50,8 +50,7 @@ function render(state) {
       status.textContent = `${state.message}。可开始新的 Run。`;
       break;
     default:
-      status.textContent = config?.has_admin ? "点击「开始」创建 Project。"
-        : "手动上报需要在启动夹具时配置 MINA_WANDB_ADMIN_KEY。";
+      status.textContent = "点击「开始」创建 Project。";
   }
   if (needsRestart) status.textContent = `当前 Run 已上报 ${state.count} 条，步长为 1。结束后重启夹具即可调整步长。`;
   const links = byId("manual-links");
@@ -89,7 +88,7 @@ async function refresh() {
 }
 
 async function perform(action, control) {
-  if (busy || !config?.has_admin) return;
+  if (busy || !config) return;
   if (action === "start" && !projectName.reportValidity()) {
     projectName.focus();
     status.textContent = "Project 名称仅可包含英文字母、数字、下划线和短横线。";

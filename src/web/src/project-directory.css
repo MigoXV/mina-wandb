@@ -11,6 +11,33 @@
   max-width: 1184px;
   margin-inline: auto;
 }
+html:has(> body > #root > .directory-app-header),
+body:has(> #root > .directory-app-header) { overflow: visible; }
+#root:has(> .directory-app-header) { display: block; height: auto; min-height: 100dvh; overflow: visible; }
+.project-catalog-shell:not([data-embedded]) .project-directory { padding-block-start: 32px; }
+.workspace-header.directory-app-header { border-bottom: 0; }
+.directory-app-header > button {
+  border-color: transparent; background: transparent; color: var(--text-secondary); font-size: 13px;
+}
+.directory-app-header > button:hover { background: var(--hover); color: var(--text-primary); }
+.directory-overview {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 40%);
+  align-items: end; gap: 16px; flex: none;
+}
+.directory-overview h1 { font-size: 52px; font-weight: 500; line-height: 1.24; }
+.directory-overview-heading p { margin-block-start: 12px; font-size: 15px; color: var(--text-secondary); }
+.directory-recent-run {
+  display: flex; justify-content: flex-end;
+}
+.directory-recent-run a {
+  display: inline-flex; align-items: baseline; gap: 14px; min-width: 0; padding: 2px 8px 3px 0;
+  color: var(--text-primary); font-size: 15px; text-decoration: none;
+}
+.directory-recent-label { flex: none; color: var(--text-secondary); font-size: 14px; }
+.directory-recent-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; text-decoration: underline; text-underline-offset: 3px; }
+.directory-recent-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.directory-recent-name > span:last-child { flex: none; }
+.catalog-mobile-meta { display: none; }
 .project-catalog-shell .directory-heading { min-height: 48px; }
 .project-catalog-shell .directory-heading h2 { font-size: 30px; font-weight: 500; }
 .project-catalog-shell .directory-heading-actions { gap: 20px; align-items: center; }
@@ -36,20 +63,35 @@
 }
 .project-catalog-shell .directory-search .search-control { flex: 0 1 332px; }
 .project-catalog-shell .directory-search input { border-radius: 8px; }
+.project-catalog-shell:not([data-embedded]) .directory-panel { margin-top: 14px; }
+.project-catalog-shell:not([data-embedded]) .directory-search {
+  align-items: center; gap: 24px;
+}
+.project-catalog-shell:not([data-embedded]) .directory-search .search-control { flex-basis: 248px; }
+.project-catalog-shell:not([data-embedded]) .directory-search :is(input, .primary-button) {
+  border-radius: var(--panel-radius); min-height: 38px; height: 38px;
+}
+.project-catalog-shell:not([data-embedded]) .directory-table thead { border-block-start: 0; }
 .project-catalog-shell .directory-table thead { background: transparent; }
 .project-catalog-shell .directory-table :is(th, td) { padding: 10px 0; border-bottom: 1px solid var(--border); }
 .project-catalog-shell .directory-table thead th { height: 46px; }
-.project-catalog-shell .directory-table tbody :is(th, td) { height: 80px; }
+.project-catalog-shell .directory-table tbody :is(th, td) { height: 64px; }
+.project-catalog-shell .directory-table thead .directory-name { font-weight: 400; }
 .project-catalog-shell :is(.directory-count, .directory-date) { font-variant-numeric: tabular-nums; }
 .project-catalog-shell .directory-date { width: 14.7%; color: var(--text-secondary); }
 .project-catalog-shell .directory-count { width: 8.5%; }
 .project-catalog-shell .directory-actions-heading { width: 88px; }
 .project-catalog-shell .directory-project-link {
-  color: var(--text-primary); font-size: 17px; font-weight: 500; line-height: 26px;
+  color: var(--text-primary); font-size: 14px; font-weight: 400; line-height: 20px;
 }
 .project-catalog-shell .directory-project-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-.catalog-row-meta { display: block; color: var(--text-secondary); font-size: 13px; }
-.catalog-row-meta span { display: none; }
+.project-catalog-shell:not([data-embedded]) .directory-table tbody tr { position: relative; }
+.project-catalog-shell:not([data-embedded]) .directory-project-link::after {
+  content: ""; position: absolute; inset: 0; inset-inline-end: 88px;
+}
+.project-catalog-shell:not([data-embedded]) tr:has(> .directory-select) .directory-project-link::after {
+  inset-inline-start: 42px;
+}
 .project-catalog-shell .directory-actions button { width: 40px; min-height: 40px; }
 .project-catalog-shell .directory-actions .directory-menu button { width: 100%; }
 @media (max-width: 740px) {
@@ -71,13 +113,46 @@
   .project-catalog-shell .directory-actions { width: 88px; }
   .project-catalog-shell .directory-actions button { width: 44px; min-height: 44px; }
   .project-catalog-shell .directory-actions > div { gap: 0; }
-  .catalog-row-meta span { display: inline; }
-  .catalog-row-meta time { white-space: nowrap; }
+  .project-catalog-shell:not([data-embedded]) .project-directory { padding: 22px 16px 16px; }
+  .project-catalog-shell:not([data-embedded]) .directory-search {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px;
+  }
+  .project-catalog-shell:not([data-embedded]) .catalog-filters { grid-column: 1 / -1; }
+  .project-catalog-shell:not([data-embedded]) .directory-heading-actions { margin-inline-start: auto; gap: 12px; }
+  .project-catalog-shell:not([data-embedded]) .directory-heading-actions .primary-button { position: static; min-width: 104px; }
+  .directory-overview { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .directory-overview h1 { font-size: clamp(26px, 9vw, 35px); }
+  .directory-overview-heading p { margin-block-start: 8px; font-size: 13px; }
+  .directory-recent-run a { padding: 0; }
+  .project-catalog-shell:not([data-embedded]) .directory-table { table-layout: fixed; }
+  .project-catalog-shell:not([data-embedded]) .directory-table thead {
+    position: static; width: auto; height: auto; clip-path: none; border: 0;
+  }
+  .project-catalog-shell:not([data-embedded]) .directory-table thead th {
+    position: static; height: 0; padding: 0; border: 0; font-size: 0; line-height: 0;
+  }
+  .project-catalog-shell:not([data-embedded]) .directory-table tbody th { width: auto; padding-inline-end: 8px; }
+  .project-catalog-shell:not([data-embedded]) .directory-table tbody :is(th, td) { height: 80px; }
+  .project-catalog-shell:not([data-embedded]) .directory-project-link {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; word-break: break-all; font-size: 16px;
+  }
+  .project-catalog-shell:not([data-embedded]) .directory-actions { vertical-align: top; padding-block-start: 6px; }
+  .catalog-mobile-meta {
+    display: flex; flex-wrap: wrap; gap: 2px 6px; margin-block-start: 5px;
+    color: var(--text-secondary); font-size: 13px; line-height: 18px; overflow-wrap: anywhere;
+  }
+  .catalog-mobile-meta > span + span::before { content: "·"; margin-inline-end: 6px; }
+}
+@media (max-width: 365px) {
+  .project-catalog-shell:not([data-embedded]) .directory-search { grid-template-columns: minmax(0, 1fr); }
 }
 
 .project-catalog-shell .project-directory {
   display: flex;
   flex-direction: column;
+  overflow: visible;
+}
+.project-catalog-shell[data-embedded] .project-directory {
   overflow: hidden;
 }
 .project-catalog-shell .directory-content,
@@ -89,7 +164,7 @@
   width: 100%;
 }
 .project-catalog-shell :is(.directory-heading,.directory-search,.directory-management,.directory-footer) { flex-shrink: 0; }
-.catalog-records {
+.project-catalog-shell[data-embedded] .catalog-records {
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -97,7 +172,7 @@
   scrollbar-gutter: stable;
 }
 .catalog-records:focus-visible { outline-offset: -2px; }
-.project-catalog-shell .directory-table thead th {
+.project-catalog-shell[data-embedded] .directory-table thead th {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -106,4 +181,6 @@
 @media (max-height: 620px) {
   .project-catalog-shell .project-directory { padding-block: 12px; }
   .project-catalog-shell .directory-panel { margin-top: 10px; }
+  .project-catalog-shell:not([data-embedded]) .project-directory { padding-block: 14px; }
+  .directory-overview h1 { font-size: clamp(26px, 6vw, 40px); }
 }

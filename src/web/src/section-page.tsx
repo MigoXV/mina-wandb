@@ -6,6 +6,22 @@ function columnCount(width: number) {
   return width <= 640 ? 1 : width <= 999 ? 2 : 3;
 }
 
+function pageStarts(panels: VisualPanel[], columns: number) {
+  const starts = [0];
+  let used = 0;
+  panels.forEach((panel, index) => {
+    const span = panel.visual === "image" ? columns : 1;
+    const remaining = (columns - used % columns) % columns;
+    if (remaining && span > remaining) used += remaining;
+    if (used === columns * 2) {
+      starts.push(index);
+      used = 0;
+    }
+    used += span;
+  });
+  return starts;
+}
+
 export function SectionPage({ title, panels, query, maxColumns = 3, expanded, children }: {
   title: string; panels: VisualPanel[]; query: string; maxColumns?: number; expanded: boolean;
   children: (visible: VisualPanel[], controls: ReactNode, columns: number) => ReactNode;
@@ -22,17 +38,19 @@ export function SectionPage({ title, panels, query, maxColumns = 3, expanded, ch
   }, []);
 
   const columns = Math.max(1, Math.min(available, maxColumns));
-  const size = columns * 2;
   const index = position.query === query ? Math.min(position.index, Math.max(0, panels.length - 1)) : 0;
   if (position.query !== query || position.index !== index) setPosition({ query, index });
-  const start = Math.floor(index / size) * size;
-  const end = Math.min(start + size, panels.length);
+  const starts = pageStarts(panels, columns);
+  const nextPage = starts.findIndex(start => start > index);
+  const page = nextPage === -1 ? starts.length - 1 : nextPage - 1;
+  const start = starts[page];
+  const end = starts[page + 1] ?? panels.length;
   const controls = expanded && panels.length > 0 && (
     <nav className="section-page" aria-label={`${title} 分区分页`}>
       <span role="status" aria-live="polite">{start + 1}–{end} / {panels.length}</span>
       <button type="button" className="icon-button" aria-label="上一页面板" title="上一页面板"
         aria-disabled={start === 0} onClick={() => {
-          if (start > 0) setPosition({ query, index: start - size });
+          if (page > 0) setPosition({ query, index: starts[page - 1] });
         }}><VisualIcon name="chevron" size={16} /></button>
       <button type="button" className="icon-button" aria-label="下一页面板" title="下一页面板"
         aria-disabled={end === panels.length} onClick={() => {

@@ -13,13 +13,14 @@ from fastapi.responses import JSONResponse
 from mina_wandb.web.app import create_app
 
 
-def test_official_sdk(tmp_path):
-    admin = "a" * 32
+def test_official_sdk(tmp_path, monkeypatch):
+    monkeypatch.delenv("MINA_WANDB_SECRET", raising=False)
+    monkeypatch.delenv("MINA_WANDB_ADMIN_KEY", raising=False)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
         listener.listen()
-        app = create_app(tmp_path / "sdk.sqlite3", "s" * 32, admin, dist=None)
+        app = create_app(tmp_path / "sdk.sqlite3", dist=None)
         observed_unavailable = False
 
         @app.middleware("http")
@@ -34,16 +35,13 @@ def test_official_sdk(tmp_path):
         thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
         thread.start()
         base = f"http://127.0.0.1:{port}"
-        headers = {"Authorization": f"Bearer {admin}"}
         try:
             deadline = time.monotonic() + 5
             while not server.started:
                 assert time.monotonic() < deadline
                 time.sleep(0.05)
-            run = httpx.post(base + "/api/v1/runs", headers=headers,
-                             json={"id": "test-sdk", "project": "project"}).json()
-            env = {**os.environ, "WANDB_BASE_URL": base, "WANDB_API_KEY": run["api_key"],
-                   "WANDB_MODE": "online", "WANDB_DIR": str(tmp_path)}
+            env = {**os.environ, "WANDB_BASE_URL": base, "WANDB_MODE": "online", "WANDB_DIR": str(tmp_path)}
+            env.pop("WANDB_API_KEY", None)
             with wave.open(str(tmp_path / "sample.wav"), "wb") as sound:
                 sound.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
                 sound.writeframes(bytes(320))
@@ -54,7 +52,7 @@ from PIL import Image
 import wandb
 from wandb.sdk.artifacts._internal_artifact import InternalArtifact
 from wandb.sdk.data_types.table import PartitionedTable
-s = wandb.Settings(init_timeout=5, finish_timeout=10, x_disable_stats=True,
+s = wandb.Settings(api_key="0" * 40, init_timeout=5, finish_timeout=10, x_disable_stats=True,
                    x_disable_meta=True, disable_git=True, disable_code=True, console="wrap")
 r = wandb.init(entity="mina", project="project", id="test-sdk", settings=s,
                config={"batch_size": 4, "epochs": 3, "imgsz": 320, "internal_path": "/secret"})
@@ -98,13 +96,17 @@ r.finish()
 """,
             ], cwd=tmp_path, env=env, timeout=30, capture_output=True, text=True)
             assert finished.returncode == 0, finished.stderr
-            head = httpx.get(base + "/api/v1/runs/test-sdk", headers=headers).json()
-            series = httpx.get(base + "/api/v1/runs/test-sdk/series", headers=headers,
+            head = httpx.get(base + "/api/v1/runs/test-sdk").raise_for_status().json()
+            series = httpx.get(base + "/api/v1/runs/test-sdk/series",
                                params={"metric": "loss"}).json()
             assert [(point["step"], point["value"]) for point in series["items"]] == [
                 (17, 1.5), (18, 0.8)
             ], finished.stderr
             assert head["state"] == "finished"
+            assert httpx.post(base + "/graphql", json={"operationName": "UpsertBucket", "variables": {
+                "entity": "mina", "project": "other-project", "name": "test-sdk",
+            }}).status_code == 409
+            assert httpx.post(base + "/files/mina/other-project/test-sdk/file_stream", json={}).status_code == 403
             assert head["config"] == {"batch_size": 4, "epochs": 3, "imgsz": 320}
             catalog = httpx.get(base + "/api/v1/runs/test-sdk/visuals").raise_for_status().json()
             kinds = {item["key"]: item["kind"] for item in catalog["items"]}
@@ -153,8 +155,8 @@ r.finish()
             page = httpx.get(root + "/visual-table", params={"key": "partitioned", "offset": partitioned["offset"]})
             assert page.raise_for_status().json()["data"] == [[1], [2]], partitioned
             out_of_step = "media/images/confusion_matrix_4_0123456789abcdef0123.png"
-            assert httpx.put(base + "/sdk-files/test-sdk/" + out_of_step, content=(tmp_path / "sample.png").read_bytes(),
-                             headers={"Authorization": "Bearer " + run["api_key"]}).is_success
+            assert httpx.put(base + "/sdk-files/test-sdk/" + out_of_step,
+                             content=(tmp_path / "sample.png").read_bytes()).is_success
             assert sample_record("confusion_matrix")["step"] == 4
             matrix = asset(sample("confusion_table")["artifact_path"]).raise_for_status().json()
             assert ["b", "a", 1] in matrix["data"]
@@ -166,8 +168,7 @@ r.finish()
             }).raise_for_status().json()
             logs = httpx.get(root + "/logs").raise_for_status().json()["items"]
             assert any("visual test stdout" in row["line"] for row in logs)
-            assert httpx.post(base + "/files/mina/project/test-sdk/file_stream",
-                              headers={"Authorization": "Bearer " + run["api_key"]}, json={"files": {
+            assert httpx.post(base + "/files/mina/project/test-sdk/file_stream", json={"files": {
                                   "wandb-events.jsonl": {"offset": 0, "content": ['{"system.cpu":31,"_timestamp":120}']},
                               }}).is_success
             assert httpx.get(root + "/series", params={"metric": "System/cpu"}).json()["items"][0]["value"] == 31

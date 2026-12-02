@@ -1,7 +1,6 @@
 import { engineHref } from "./mount";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { isMediaKind } from "./chart-catalog";
 import { ChartCard } from "./charts/card";
 import { defaultSettings, type VisualPanel } from "./charts/model";
 import { Modal } from "./dialogs";
@@ -79,19 +78,22 @@ export function SharedWorkspace({ id }: { id: string }) {
       {error && <p role="alert">{error}</p>}
       {!error && !share && <p role="status">正在读取快照…</p>}
       {share && <><p className="notice">固定于 {new Date(share.created_at).toLocaleString("zh-CN")}</p>
-        <div className={share.kind === "panel" ? "shared-single" : "chart-grid"}>
+        <div className={share.kind === "panel" ? "shared-single" : "chart-grid panel-grid"}>
           {share.panels.map(saved => {
             if (saved.visual) {
               const samples = share.visuals?.filter(item => item.panel_id === saved.id) ?? [];
               const title = saved.options.title || saved.metric;
-              if (!saved.visual_sources) return samples.map(item =>
+              if (!saved.visual_sources && samples.length <= 1) return samples.map(item =>
                 <FrozenVisualCard key={saved.id + ":" + item.run_id} run={item.run_id} title={title}
+                  fullscreen={share.kind === "panel"}
+                  runLabel={share.runs.find(run => run.id === item.run_id)?.name}
                   share={id} sample={item.sample} definition={item.definition ?? undefined} />);
-              return <VisualComparison key={saved.id} panelId={saved.id} title={title} media={isMediaKind(saved.visual)} items={samples.map(item => ({
+              return <VisualComparison key={saved.id} panelId={saved.id} title={title} kind={saved.visual} fullscreen={share.kind === "panel"} items={samples.map(item => ({
                 id: item.run_id, name: share.runs.find(run => run.id === item.run_id)?.name ?? item.run_id,
-                content: <><div className="run-visual-controls">Step {item.sample.step}</div>
-                  <FrozenVisualSample run={item.run_id} title={title} share={id} sample={item.sample}
-                    definition={item.definition ?? undefined} /></>,
+                definition: item.definition ?? undefined,
+                content: <FrozenVisualSample run={item.run_id} runLabel={share.runs.find(run => run.id === item.run_id)?.name}
+                  title={title} share={id} sample={item.sample}
+                  definition={item.definition ?? undefined} fullscreen={share.kind === "panel"} showStep />,
               }))} />;
             }
             const panel: VisualPanel = { ...saved, group: "" };

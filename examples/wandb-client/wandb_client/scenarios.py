@@ -1,8 +1,10 @@
+from collections import Counter
 import json
 import re
 import subprocess
 import sys
 from queue import Empty, Queue
+from random import Random
 from threading import Thread
 from time import monotonic
 from tempfile import TemporaryDirectory
@@ -10,6 +12,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from .runner import CheckFailure, CheckStopped, expect
+from .sample_data import CLASSES, evaluation_note, evaluation_samples, prediction_rows
 from .sdk_process import WORKER, sdk_environment
 
 
@@ -145,8 +148,8 @@ def read_only(s, options):
             s.request("GET", f"{SHARES}/fixture-{uuid4().hex}", 404)
 
 
-def register(s, admin, project, run_id):
-    body = {"id": run_id, "entity": ENTITY, "project": project, "name": run_id}
+def register(s, admin, project, run_id, name):
+    body = {"id": run_id, "entity": ENTITY, "project": project, "name": name}
     record = s.request("POST", RUNS, key=admin, json=body)
     expect(record["id"] == run_id and record["entity"] == ENTITY and record["project"] == project
            and record["state"] == "registered", "运行登记返回的身份或初始状态不一致")
@@ -155,10 +158,26 @@ def register(s, admin, project, run_id):
     return key
 
 
-def write_sdk(target, key, project, run_id, interval, emit, samples, stop):
-    fixture = {"entity": ENTITY, "project": project, "id": run_id, "name": "夹具 · 官方 SDK",
-               "config": {**PUBLIC_CONFIG, "fixture_private": "synthetic"},
-               "samples": samples, "score": SDK_SUMMARY, "interval": interval}
+def build_fixture(project, run_id, steps, interval):
+    rng = Random(f"{run_id}:training")
+    loss_scale = rng.uniform(.94, 1.06)
+    samples = []
+    for step in range(1, steps + 1):
+        score = step / steps + rng.uniform(-.015, .015)
+        samples.append({
+            GLOBAL_STEP: step,
+            LOSS: round(loss_scale * rng.uniform(.96, 1.04) / step, 6),
+            SCORE: round(max(0.0, min(1.0, score)), 6),
+        })
+    return {
+        "entity": ENTITY, "project": project, "id": run_id,
+        "name": f"夹具 · 官方 SDK {run_id.removesuffix('-sdk')[-8:]}",
+        "config": {**PUBLIC_CONFIG, "fixture_private": "synthetic"},
+        "samples": samples, "score": round(SDK_SUMMARY + rng.uniform(-.02, .02), 6), "interval": interval,
+    }
+
+
+def write_sdk(target, key, fixture, emit, stop):
     with TemporaryDirectory(prefix="mina-wandb-sdk-") as directory:
         process = subprocess.Popen([sys.executable, str(WORKER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, text=True, cwd=directory,
@@ -170,7 +189,7 @@ def write_sdk(target, key, project, run_id, interval, emit, samples, stop):
             lines.put(None)
         reader = Thread(target=read, daemon=True)
         reader.start()
-        deadline = monotonic() + 30 + interval * (len(samples) - 1)
+        deadline = monotonic() + 30 + fixture["interval"] * (len(fixture["samples"]) - 1)
         stopping = False
         try:
             process.stdin.write(json.dumps(fixture))
@@ -210,28 +229,29 @@ def full(s, admin, interval, project_name, steps):
     project = project_name or f"fixture-{suffix}"
     run_id = f"fixture-{suffix}-sdk"
     project_path = f"{PROJECTS}/{ENTITY}/{project}"
+    fixture = build_fixture(project, run_id, steps, interval)
+    samples = fixture["samples"]
 
     with s.case("register-sdk", "准备训练", "登记 Run 并获取写入凭据") as run:
         if run:
-            key = register(s, admin, project, run_id)
+            key = register(s, admin, project, run_id, fixture["name"])
             record = s.request("GET", project_path)
             expect((record["entity"], record["project"], record["name"]) == (ENTITY, project, project),
                    "Run 的工程与指定名称不符")
             project_link(s, ENTITY, project, "测试 Project")
             run_link(s, run_id, "官方 SDK Run")
 
-    samples = [{GLOBAL_STEP: step, LOSS: round(1.0 / step, 6),
-                SCORE: round(step / steps, 6)} for step in range(1, steps + 1)]
     with s.case("official-sdk", "W&B SDK", "初始化 Run、上报指标并结束", after=("register-sdk",)) as run:
         if run:
-            write_sdk(str(s.client.base_url).rstrip("/"), key, project, run_id, interval, s.emit, samples, s.stop)
+            write_sdk(str(s.client.base_url).rstrip("/"), key, fixture, s.emit, s.stop)
 
     with s.case("sdk-readback", "服务端读回", "验证运行状态、配置、摘要和指标", after=("official-sdk",)) as run:
         if run:
             head = s.request("GET", f"{RUNS}/{run_id}")
             expect((head["entity"], head["project"]) == (ENTITY, project), "Project 中未找到此次 SDK 运行")
-            expect(head["state"] == "finished" and head["config"] == PUBLIC_CONFIG
-                   and head["summary"].get(SCORE) == SDK_SUMMARY, "SDK 运行状态、公开配置或摘要不符")
+            expect(head["state"] == "finished" and head["name"] == fixture["name"]
+                   and head["config"] == PUBLIC_CONFIG and head["summary"].get(SCORE) == fixture["score"],
+                   "SDK 运行状态、名称、公开配置或摘要不符")
             metrics = s.request("GET", f"{RUNS}/{run_id}/metrics")["items"]
             for metric in (LOSS, SCORE):
                 points, cursor = page(s, f"{RUNS}/{run_id}/series", int, metric=metric, limit=steps)
@@ -242,7 +262,7 @@ def full(s, admin, interval, project_name, steps):
 
     with s.case("sdk-visuals", "服务端读回", "验证 SDK 图表、表格和媒体", after=("official-sdk",)) as run:
         if run:
-            check_visuals(s, run_id, min(steps, 2))
+            check_visuals(s, run_id, samples[:2])
 
 
 def check_visuals(s, run_id, increments):
@@ -256,10 +276,12 @@ def check_visuals(s, run_id, increments):
         expect(bool(items), f"未读回 {key} 的样本")
         return items[0]
 
+    truth, probabilities, train_loss, _ = evaluation_samples(run_id)
+    rows = prediction_rows(truth, probabilities)
     note = read_sample("eval/note", "text")["value"]
-    expect(note == "6 条样本，5 条预测正确。", "评估文本与上报内容不符")
+    expect(note == evaluation_note(rows), "评估文本与上报内容不符")
     histogram = read_sample("eval/confidence", "histogram")["value"]
-    expect(sum(histogram["values"]) == 6, "置信度直方图的样本数不符")
+    expect(sum(histogram["values"]) == len(rows), "置信度直方图的样本数不符")
 
     charts = catalog["settings"].get("charts", {})
     for key, spec in (
@@ -282,15 +304,24 @@ def check_visuals(s, run_id, increments):
         if spec:
             expect(charts.get(key, {}).get("spec") == spec, f"{key} 的图表类型不符")
         if key == "eval/confusion_table":
-            expect(["猫", "狗", 1] in table["data"], "混淆矩阵未记录猫误判为狗")
+            counts = Counter((actual, predicted) for actual, predicted, _ in rows)
+            expected = [[actual, predicted, counts[actual, predicted]] for actual in CLASSES for predicted in CLASSES]
+            expect(sorted(table["data"]) == sorted(expected), "混淆矩阵的分类计数不符")
+        if key == "eval/class_counts_table":
+            expect(table["data"] == [[name, truth.count(index)] for index, name in enumerate(CLASSES)],
+                   "类别样本数不符")
+        if key == "eval/loss_curve_table":
+            expect(table["data"] == [[step, loss] for step, loss in enumerate(train_loss, 1)], "损失折线数值不符")
+        if key == "eval/score_scatter_table":
+            expect(table["data"] == [[index, row[2]] for index, row in enumerate(rows, 1)], "置信度散点数值不符")
         if key == "eval/predictions":
-            expect(table["columns"] == ["真实类别", "预测类别", "置信度", "预览"] and table["total"] == 6
-                   and table["data"][1][:3] == ["猫", "狗", .54], "预测表格列名、样本数或预测值不符")
+            expect(table["columns"] == ["真实类别", "预测类别", "置信度", "预览"] and table["total"] == len(rows)
+                   and [row[:3] for row in table["data"]] == rows, "预测表格列名、样本数或预测值不符")
             image_path = table["data"][0][3]["path"]
             image = s.request("GET", f"{root}/visual-asset", params={"path": image_path}, raw=True)
             expect(image.headers["content-type"] == "image/png" and bool(image.content), "无法读回预测表格内的图片")
         if key == "eval/incremental":
-            expect(table["data"] == [[step, round(1.0 / step, 6)] for step in range(1, increments + 1)],
+            expect(table["data"] == [[sample[GLOBAL_STEP], sample[LOSS]] for sample in increments],
                    "增量表格未读回全部已提交的分片")
         if key == "eval/joined_predictions":
             expect(table["data"] == [[2, "狗", 2, "狗"]], "关联表格未按 id 合并")

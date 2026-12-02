@@ -1,9 +1,33 @@
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, loadPages, type Page, type Project, type ProjectKey } from "./api";
+import { api, ApiError, loadPages, type Page, type Project, type ProjectKey, type ProjectSummary } from "./api";
 import { watchLive } from "./live";
 import { projectPath } from "./navigation";
 
 export const catalogSearchKey = "mina-wandb:project-search";
+
+export function useProjectSummary() {
+  const [summary, setSummary] = useState<ProjectSummary>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const live = watchLive(async () => {
+      try {
+        const value = await api<ProjectSummary>("/projects/summary", { signal });
+        if (!signal.aborted) {
+          setSummary(value);
+          setError(false);
+        }
+      } catch {
+        if (signal.aborted) return;
+        setError(true);
+        return false;
+      }
+    }, event => event.kind === "projects" || (event.kind === "run" && event.listChanged));
+    return () => { live.close(); controller.abort(); };
+  }, []);
+  return { summary, error };
+}
 
 export function readCatalogSetting(key: string) {
   try { return sessionStorage.getItem(key) ?? ""; }

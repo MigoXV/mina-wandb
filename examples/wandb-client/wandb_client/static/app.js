@@ -56,9 +56,7 @@ theme.addEventListener("click", () => {
 
 function updateMode() {
   submit.textContent = "运行测试";
-  byId("mode-note").textContent = config.has_admin
-    ? "创建一个测试 Project 和 Run，验证官方 SDK 的上报数据能否从服务端读回。"
-    : "完整测试需要在启动夹具时配置 MINA_WANDB_ADMIN_KEY。";
+  byId("mode-note").textContent = "创建一个测试 Project 和 Run，验证官方 SDK 的上报数据能否从服务端读回。";
 }
 
 function setStatus(message, error = false) {
@@ -222,8 +220,8 @@ async function loadConfig() {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   config = await response.json();
   byId("target").textContent = config.target;
-  params.disabled = !config.has_admin;
-  submit.disabled = !config.has_admin;
+  params.disabled = false;
+  submit.disabled = false;
   updateMode();
   try { setManualConfig(config); }
   catch (error) { console.error("手动上报界面初始化失败", error); }

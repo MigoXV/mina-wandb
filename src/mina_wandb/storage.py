@@ -159,6 +159,27 @@ class Store:
         with self.connection() as db:
             return self._project(db, entity, project)
 
+    def project_summary(self):
+        with self.connection() as db:
+            row = db.execute("""
+                SELECT (SELECT count(*) FROM projects) AS project_count,
+                       (SELECT count(*) FROM runs) AS run_count,
+                       r.id, r.entity, r.project, r.name, r.created_at AS last_run_at
+                FROM (SELECT 1) LEFT JOIN (
+                    SELECT id, entity, project, name, created_at FROM runs
+                    ORDER BY created_at DESC, id DESC LIMIT 1
+                ) r ON true
+            """).fetchone()
+        recent = None if row["project"] is None else {
+            "entity": row["entity"], "project": row["project"],
+            "name": row["project"], "last_run_at": row["last_run_at"],
+        }
+        recent_run = None if row["id"] is None else {
+            "id": row["id"], "entity": row["entity"], "project": row["project"], "name": row["name"],
+        }
+        return {"project_count": row["project_count"], "run_count": row["run_count"],
+                "recent_project": recent, "recent_run": recent_run}
+
     def _project(self, db, entity, project):
         row = db.execute(
             self.PROJECT_SELECT + "WHERE p.entity=? AND p.project=? GROUP BY p.entity,p.project",

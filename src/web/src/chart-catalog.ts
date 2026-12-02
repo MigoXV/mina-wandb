@@ -54,7 +54,9 @@ export function reportedVisual(item: VisualCatalog["items"][number], visuals: Vi
 export type VisualSource = { run: RunDetailRecord; key: string; definition?: VisualDefinition; step: number; title: string };
 
 export function visualSourceId(panelId: string, source: VisualSource) {
-  return JSON.stringify([panelId, source.run.id, source.key]);
+  // The SDK can report a raw table before the chart definition gives its panel a different name.
+  // The underlying sample stream stays the same. User-created copies keep their own selections.
+  return JSON.stringify([panelId.startsWith("_visual:") ? null : panelId, source.run.id, source.key]);
 }
 
 export function workspacePanels(catalogs: RunChartsData[]) {

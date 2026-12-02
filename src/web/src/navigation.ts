@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
 import type { ProjectKey } from "./api";
 
-import { engineBase, engineHref } from "./mount";
+import { embedded, engineBase, engineHref } from "./mount";
 
 const event = "mina-wandb:navigate";
+export const projectDirectoryHref = embedded ? "/" : "/projects";
 
 function subscribe(callback: () => void) {
   window.addEventListener("popstate", callback);

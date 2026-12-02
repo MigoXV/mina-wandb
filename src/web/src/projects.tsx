@@ -5,9 +5,9 @@ import { api, type Project } from "./api";
 import { VisualIcon } from "./charts/icon";
 import { WorkspaceMark } from "./charts/logo";
 import { Modal } from "./dialogs";
-import { navigate, projectHref, projectPath } from "./navigation";
+import { navigate, projectHref, projectPath, runHref } from "./navigation";
 import { watchLive } from "./live";
-import { catalogProjectKey, catalogSearchKey, getProjectsByKey, readCatalogSetting, storeCatalogSetting, useProjectCatalog } from "./project-catalog";
+import { catalogProjectKey, catalogSearchKey, getProjectsByKey, readCatalogSetting, storeCatalogSetting, useProjectCatalog, useProjectSummary } from "./project-catalog";
 import { ProjectCreateDrawer } from "./project-create";
 import { tryCopy } from "./report-data";
 import { ShareLink } from "./reports";
@@ -52,6 +52,45 @@ export function ProjectEditor({ project, onSave, onClose }: {
 const favoriteFilterKey = "mina-wandb:project-only-favorites";
 type ProjectDialog = { kind: "create" } | { kind: "edit"; project: Project } | { kind: "link"; url: string } | { kind: "delete"; projects: Project[] };
 
+const numberFormat = new Intl.NumberFormat("zh-CN");
+const relativeTime = new Intl.RelativeTimeFormat("zh-CN");
+const dateFormat = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
+const fullTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "medium" });
+const minuteMs = 60_000;
+
+function projectRunTime(timestamp: string | null, now: number) {
+  if (!timestamp) return undefined;
+  const date = new Date(timestamp);
+  const minutesAgo = Math.floor((now - date.getTime()) / minuteMs);
+  if (!Number.isFinite(minutesAgo)) return undefined;
+
+  let label = dateFormat.format(date);
+  if (minutesAgo >= -1 && minutesAgo < 1) label = "刚刚";
+  else if (minutesAgo >= 1 && minutesAgo < 60) label = relativeTime.format(-minutesAgo, "minute");
+  else if (minutesAgo >= 60 && minutesAgo < 24 * 60) label = relativeTime.format(-Math.floor(minutesAgo / 60), "hour");
+  return { timestamp, label, exact: fullTime.format(date) };
+}
+
+function DirectoryOverview() {
+  const { summary, error } = useProjectSummary();
+  const recent = summary?.recent_run;
+  const counts = summary
+    ? `${numberFormat.format(summary.project_count)} 个项目 · ${numberFormat.format(summary.run_count)} 次运行`
+    : error ? "暂时无法读取项目概况" : "正在读取项目概况…";
+  return <section className="directory-overview" aria-labelledby="directory-overview-title">
+    <div className="directory-overview-heading">
+      <h1 id="directory-overview-title">训练可视化</h1>
+      <p role="status">{counts}</p>
+    </div>
+    {recent && <div className="directory-recent-run">
+      <WorkspaceLink href={runHref(recent.id, projectHref(recent))} title={recent.name}>
+        <span className="directory-recent-label">最近运行</span>
+        <span className="directory-recent-name"><span>{recent.name}</span><span aria-hidden="true">↗</span></span>
+      </WorkspaceLink>
+    </div>}
+  </section>;
+}
+
 export function ProjectDirectory({ themeControl }: { themeControl: ReactNode }) {
   const permissions = useContext(ProjectPermissions);
   const [search, setSearch] = useState(() => readCatalogSetting(catalogSearchKey));
@@ -63,8 +102,13 @@ export function ProjectDirectory({ themeControl }: { themeControl: ReactNode }) 
   const [selected, setSelected] = useState<Record<string, Project>>({});
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [now, setNow] = useState(Date.now);
   const term = search.trim();
   const records = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), minuteMs / 2);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     if (records.current) records.current.scrollTop = 0;
   }, [term, favoritesOnly]);
@@ -132,22 +176,26 @@ export function ProjectDirectory({ themeControl }: { themeControl: ReactNode }) 
     finally { setDeleting(false); }
   }
 
+  const actions = <div className="directory-heading-actions">
+    {permissions.can_delete && <button type="button" aria-pressed={managing} onClick={() => { setManaging(!managing); setSelected({}); }}>
+      {managing ? "退出管理" : "批量管理"}
+    </button>}
+    {permissions.can_save && <button type="button" className="primary-button directory-create" onClick={() => setDialog({ kind: "create" })}>
+      {embedded ? "新建 Project" : "新建项目"}
+    </button>}
+  </div>;
+
   return <>
-    {!embedded && <header className="workspace-header"><h1><WorkspaceMark />Mina W&amp;B</h1>{themeControl}</header>}
+    {!embedded && <header className="workspace-header directory-app-header">
+      <div className="workspace-brand"><WorkspaceMark />Mina W&amp;B</div>{themeControl}
+    </header>}
     <div className="directory-shell project-catalog-shell" data-embedded={embedded || undefined}>
       <main className="project-directory">
         <div className="directory-content">
-          <div className="directory-heading">
+          {embedded ? <div className="directory-heading">
             <h2>项目目录</h2>
-            <div className="directory-heading-actions">
-            {permissions.can_delete && <button type="button" aria-pressed={managing} onClick={() => { setManaging(!managing); setSelected({}); }}>
-              {managing ? "退出管理" : "批量管理"}
-            </button>}
-            {permissions.can_save && <button type="button" className="primary-button directory-create" onClick={() => setDialog({ kind: "create" })}>
-              新建 Project
-            </button>}
-            </div>
-          </div>
+            {actions}
+          </div> : <DirectoryOverview />}
           <section className="directory-panel" aria-label="Project 目录">
             <div className="directory-search">
               <div className="catalog-filters" aria-label="项目筛选">
@@ -159,9 +207,10 @@ export function ProjectDirectory({ themeControl }: { themeControl: ReactNode }) 
                 ))}
               </div>
               <label className="search-control"><VisualIcon name="search" />
-                <input type="search" aria-label="搜索 Project" placeholder="搜索 Project" maxLength={200}
+                <input type="search" aria-label={embedded ? "搜索 Project" : "搜索项目"} placeholder={embedded ? "搜索 Project" : "搜索项目"} maxLength={200}
                   value={search} onChange={event => updateSearch(event.target.value)} />
               </label>
+              {!embedded && actions}
             </div>
             {managing && <div className="directory-management">
               <label><input type="checkbox" checked={!!page?.items.length && page.items.every(item => !!selected[catalogProjectKey(item)])}
@@ -175,14 +224,15 @@ export function ProjectDirectory({ themeControl }: { themeControl: ReactNode }) 
                 setDeleteError(""); setDialog({ kind: "delete", projects: Object.values(selected) });
               }}>删除所选</button>
             </div>}
-            <div ref={records} className="catalog-records" role="region" aria-label="项目记录" tabIndex={0}>
+            <div ref={embedded ? records : undefined} className="catalog-records" role={embedded ? "region" : undefined}
+              aria-label={embedded ? "项目记录" : undefined} tabIndex={embedded ? 0 : undefined}>
             <table className="directory-table" aria-label="Projects">
-              <thead><tr>{managing && <th scope="col" className="directory-select"><span className="sr-only">选择</span></th>}<th scope="col">Project</th>
+              <thead><tr>{managing && <th scope="col" className="directory-select"><span className="sr-only">选择</span></th>}<th scope="col" className="directory-name">{embedded ? "Project" : "项目名称"}</th>
                 <th scope="col" className="directory-count">运行数</th><th scope="col" className="directory-date">最近运行</th>
                 <th scope="col" className="directory-actions-heading"><span className="sr-only">操作</span></th></tr></thead>
               <tbody>{page?.items.map(project => {
                 const key = catalogProjectKey(project);
-                return <ProjectRow key={key} project={project} favorite={favorites.includes(key)} onFavorite={() => toggleFavorite(key)}
+                return <ProjectRow key={key} project={project} now={now} favorite={favorites.includes(key)} onFavorite={() => toggleFavorite(key)}
                   managing={managing} selected={!!selected[key]} onSelect={checked => setSelected(current => {
                     const next = { ...current }; if (checked) next[key] = project; else delete next[key]; return next;
                   })} onDelete={() => { setDeleteError(""); setDialog({ kind: "delete", projects: [project] }); }}
@@ -224,21 +274,24 @@ export function ProjectDirectory({ themeControl }: { themeControl: ReactNode }) 
   </>;
 }
 
-function ProjectRow({ project, favorite, onFavorite, onEdit, onCopy, managing, selected, onSelect, onDelete }: {
-  project: Project; favorite: boolean; onFavorite: () => void; onEdit: () => void; onCopy: () => void;
+function ProjectRow({ project, now, favorite, onFavorite, onEdit, onCopy, managing, selected, onSelect, onDelete }: {
+  project: Project; now: number; favorite: boolean; onFavorite: () => void; onEdit: () => void; onCopy: () => void;
   managing: boolean; selected: boolean; onSelect: (checked: boolean) => void; onDelete: () => void;
 }) {
   const permissions = useContext(ProjectPermissions);
   const menuId = useId();
   const menu = useRef<HTMLDivElement>(null);
-  const date = project.last_run_at
-    ? <time dateTime={project.last_run_at}>{project.last_run_at.slice(0, 10)}</time>
-    : "—";
+  const recent = projectRunTime(project.last_run_at, now);
+  const date = recent ? <time dateTime={recent.timestamp} title={recent.exact}>{recent.label}</time> : "—";
+  const projectKey = catalogProjectKey(project);
+  const title = recent ? `${projectKey} · 最近运行 ${recent.exact}` : projectKey;
   return <tr>
     {managing && <td className="directory-select"><input type="checkbox" aria-label={`选择 ${project.name}`} checked={selected} onChange={event => onSelect(event.target.checked)} /></td>}
     <th scope="row">
-      <WorkspaceLink className="directory-project-link" href={projectHref(project)} title={project.name}>{project.name}</WorkspaceLink>
-      <small className="catalog-row-meta">{project.entity}<span> · {project.run_count} 次运行 · {date}</span></small>
+      <WorkspaceLink className="directory-project-link" href={projectHref(project)} title={title}>{project.name}</WorkspaceLink>
+      {!embedded && <small className="catalog-mobile-meta">
+        <span>{project.entity}</span><span>{project.run_count} 次运行</span><span>{date}</span>
+      </small>}
     </th>
     <td className="directory-count">{project.run_count}</td>
     <td className="directory-date">{date}</td>

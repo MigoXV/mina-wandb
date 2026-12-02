@@ -14,13 +14,13 @@
 
 Mina 的「运行记录」通过训练曲线与运行比较按需使用同源 `/visual-engine/` 嵌入同一份前端。通过 Mina 访问时沿用当前登录会话，任务 Project 可按账号保存命名视图和默认项；复制的工作区链接保留 Mina 外框，分享链接仅展示发布时的快照。
 
-首页列出 Projects，可创建 Project、修改其说明和批量删除 Project。运行从所属工程打开与比较。Project 由 `entity/project` 标识。原有 Run 自动归入其历史 Project，Mina 提交时继续用训练任务 ID 作为 Project。点击运行名称打开 **Charts**、**Overview** 和 **Logs**。Overview 显示配置、指标摘要与登记信息，Logs 显示训练控制台输出。工作台默认显示项目内所有 Run，可通过眼睛按钮调整比较范围。同一 Run 在色点、图例、曲线和分享页使用相同的数据色，切换主题时使用对应的深浅版本。
+首页列出 Projects，可创建 Project、修改其说明和批量删除 Project。运行从所属工程打开与比较。Project 由 `entity/project` 标识。原有 Run 自动归入其历史 Project，Mina 提交时继续用训练任务 ID 作为 Project。点击运行名称后可切换「图表」「概览」和「日志」。「概览」显示配置、指标摘要与登记信息，「日志」显示训练控制台输出。工作台默认显示项目内所有 Run，可通过眼睛按钮调整比较范围。同一 Run 在色点、图例、曲线和分享页使用相同的数据色，切换主题时使用对应的深浅版本。
 
-独立项目目录与 Project 工作台共用 Mina W&B 品牌顶栏。目录使用自身的 Project 和 Run 数据，显示运行数及最近运行。项目较多时，仅记录区滚动，标题、搜索筛选及页脚常驻。目录支持按工程名或 `entity/project` 搜索、收藏、行内管理、批量删除及复制工作台链接。收藏保存在当前浏览器，目录的搜索和筛选在同一标签页恢复。嵌入 Mina 时，Projects 入口回到宿主的统一训练工程目录。
+独立版根路径展示「训练可视化」封面，点击「进入项目目录」打开 `/projects`。目录显示实际项目数和运行数，最近运行链接可直接进入该 Run 的详情。列表和目录工具栏随整页滚动。目录支持按工程名或 `entity/project` 搜索、收藏、行内管理、批量删除及复制工作台链接。收藏保存在当前浏览器，目录的搜索和筛选在同一标签页恢复。嵌入 Mina 时，Projects 入口回到宿主的统一训练工程目录。
 
 工程目录、Run 状态和训练曲线会在服务收到更新后自动同步。每个标签页共用一条 SSE 连接，断开时每 4 秒补查，重连后重新对齐数据。
 
-Charts 使用上报字段最后一个 `/` 前的完整前缀作为分区名，例如 `eval_set/validation/loss` 对应 `eval_set/validation`。标量、媒体和表格共用这条规则。没有 `/` 的字段直接使用原名。
+「图表」使用上报字段最后一个 `/` 前的完整前缀作为分区名，例如 `eval_set/validation/loss` 对应 `eval_set/validation`。标量、媒体和表格共用这条规则。没有 `/` 的字段直接使用原名。
 
 Project 工作台汇总可见 Run 上报的所有面板。相同字段的标量曲线按 Run 配色叠加，同名且同类型的媒体和表格在一张卡片内比较。步次可以逐 Run 选择，报告和面板分享会保存各 Run 的独立样本。
 
@@ -43,12 +43,9 @@ pnpm --dir src/web install --frozen-lockfile
 pnpm --dir src/web run build
 ```
 
-通过环境变量提供 `MINA_WANDB_SECRET`（至少 32 字符）和
-`MINA_WANDB_ADMIN_KEY`（至少 24 字符）。后者用于登记运行。
 `poetry run mina-wandb serve` 在 `127.0.0.1:18013` 启动后端与网页。
 可用 `MINA_WANDB_DB` 配置 SQLite 文件，默认 `data-bin/experiments.sqlite3`。
-VS Code 后端调试会自动构建前端。部署在共享环境时对读写入口使用独立网络，
-浏览器远程访问通过 HTTPS 转发。
+VS Code 后端调试会自动构建前端。默认允许直接登记和上报，请将服务部署在可信内网。
 
 当前开发环境直接运行 `poetry run mina-wandb serve --host 0.0.0.0 --port 18013`。
 开发进程使用 `data-bin/experiments.sqlite3` 保存训练指标，内网可通过宿主机 IP
@@ -58,18 +55,17 @@ VS Code 后端调试会自动构建前端。部署在共享环境时对读写入
 
 ## API 与 W&B SDK
 
-先以管理 Bearer 凭据调用 `POST /api/v1/runs`，提交 `id`、`project`、
-可选 `entity`（默认 `mina`）与显示名 `name`。登记幂等，返回该 Run
-的 `api_key`。在训练环境安装 `wandb==0.28.0`，为官方 SDK 设置
-`WANDB_BASE_URL`、`WANDB_API_KEY`、`WANDB_ENTITY`、`WANDB_PROJECT`
-及 `WANDB_RUN_ID`，然后正常调用 `wandb.init()`、`run.log()`、
-`run.finish()`。设置日志及产物目的地需遵循各训练环境自己的归档契约。
+在训练环境安装 `wandb==0.28.0`，运行[最小上报示例](examples/wandb-report/README.md)时只需设置 `WANDB_BASE_URL`。
+调用 `wandb.init()` 时，服务会自动创建所需的 Project 和 Run。示例在 SDK 初始化时提供固定占位值，服务在内网模式下不校验此值。
+
+已有客户端可以继续调用 `POST /api/v1/runs`，提交 `id`、`project`、可选 `entity`（默认 `mina`）和显示名 `name`。若部署时同时设置 `MINA_WANDB_SECRET` 和 `MINA_WANDB_ADMIN_KEY`，该实例仍沿用管理凭据登记与逐 Run 写入鉴权。
 同一 `entity/project` 下登记多个 Run 时，服务复用已有 Project。SDK 日志中的 Project 与 Run 链接可直接打开网页。[查看已实现的 SDK 可视化与兼容范围](docs/sdk-visualizations.md)
 
 `GET /api/v1/runs`、`/api/v1/runs/{id}`、`/metrics` 和
 `/series` 提供无需凭据的只读查询。
 Run 列表可同时使用 `entity` 和 `project` 查询参数限定归属。
 Project 目录使用 `GET /api/v1/projects`，支持 `search`、`cursor` 和 `limit`。
+`GET /api/v1/projects/summary` 返回项目总数、运行总数和最近运行的 ID、名称及项目归属。
 `POST /api/v1/projects` 创建 Project，接受 `entity`（默认 `mina`）、`project` 和可选的 `description`。工程名即 `project`，允许 1–128 个英文字母、数字、下划线或短横线，同一 Entity 中不得重名。
 `GET /api/v1/projects/{entity}/{project}` 查询详情，`PUT` 同一路径更新 `description`。读接口的兼容字段 `name` 等于 `project`。这些 Project 操作无需凭据。
 `series` 请求需要 `metric`，可选 `start_step`、`end_step`、

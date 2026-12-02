@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import type { RunDetailRecord } from "./api";
 import { AlertDialog } from "./alerts";
 import { panelSearch } from "./chart-catalog";
@@ -11,36 +11,13 @@ import { ChartDefaultsDialog, CurveAnalysis, Modal, SettingsDialog } from "./dia
 import { addToReport, makeShare, tryCopy, type ReportDraft } from "./report-data";
 import { ReportDialog, ShareLink } from "./reports";
 import { initialRunLayout, runSections, scalarPanel, updateRunLayout, visualPanel, withPanel, withSection, type RunLayout } from "./run-layout";
-import { RunVisualCard, type VisualBrowse } from "./run-visual-card";
+import { RunMenu } from "./run-menu";
+import { RunVisualCard, VisualSourceAction, type VisualBrowse } from "./run-visual-card";
 import type { VisualCatalog } from "./run-visual-data";
 import { SectionHeading } from "./section-heading";
 import { moveSection, useSectionReorder } from "./section-reorder";
 import { SectionPage } from "./section-page";
 import { freezePanel, newPanelId, usePreference } from "./workspace-state";
-
-export function RunMenu({ label, children }: { label: string; children: ReactNode }) {
-  const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  return <>
-    <button ref={trigger} type="button" className="icon-button" aria-label={label} title={label} popoverTarget={id}>
-      <VisualIcon name="more" />
-    </button>
-    <div id={id} ref={menu} popover="auto" className="directory-menu run-action-menu" aria-label={label}
-      onToggle={event => {
-        if (event.newState !== "open" || !trigger.current) return;
-        const popup = event.currentTarget;
-        const anchor = trigger.current.getBoundingClientRect();
-        const below = anchor.bottom + 4;
-        const above = anchor.top - popup.offsetHeight - 4;
-        const right = Math.min(Math.max(8, innerWidth - anchor.right), innerWidth - popup.offsetWidth - 8);
-        popup.style.right = right + "px";
-        popup.style.top = Math.max(8, below + popup.offsetHeight <= innerHeight - 8 ? below : above) + "px";
-        popup.querySelector<HTMLElement>("button:not(:disabled), a[href]")?.focus({ preventScroll: true });
-      }}
-      onClick={event => { if ((event.target as Element).closest("button, a[href]")) menu.current?.hidePopover(); }}>{children}</div>
-  </>;
-}
 
 type Section = ReturnType<typeof runSections>[number];
 type Dialog =
@@ -51,8 +28,8 @@ type Dialog =
   | { kind: "defaults" | "report" | "alerts" }
   | { kind: "link"; url: string };
 
-export function RunCharts({ run, metrics, visuals, navigation, workspaceActions }: {
-  navigation?: ReactNode; workspaceActions?: ReactNode; run: RunDetailRecord; metrics: string[]; visuals: VisualCatalog;
+export function RunCharts({ run, metrics, visuals }: {
+  run: RunDetailRecord; metrics: string[]; visuals: VisualCatalog;
 }) {
   const [storedLayout, save] = usePreference("run-layout/" + run.id, initialRunLayout);
   const layout = updateRunLayout(storedLayout, visuals);
@@ -119,16 +96,20 @@ export function RunCharts({ run, metrics, visuals, navigation, workspaceActions 
   function renderCard(panel: VisualPanel, fullscreen = false) {
     if (!panel.visual) return <ChartCard key={panel.id} panel={panel} runs={[run]} defaults={defaults}
       onAction={act} onError={setNotice} fullscreen={fullscreen} />;
-    return <RunVisualCard key={panel.id} run={run.id} name={panel.metric} kind={panel.visual} title={panelTitle(panel)}
+    return <RunVisualCard key={panel.id} run={run.id} runLabel={run.name} name={panel.metric} kind={panel.visual} title={panelTitle(panel)} fullscreen={fullscreen}
       definition={visuals.settings.charts?.[panel.metric]}
       browsing={visualBrowsing.get(panel.id)}
       onBrowse={browse => setVisualBrowsing(current => new Map(current).set(panel.id, browse))}
-      onSample={offset => { if (offset !== undefined) samples.current.set(panel.id, offset); }} actions={<div className="panel-actions">
+      onSample={offset => {
+        if (offset === undefined) samples.current.delete(panel.id);
+        else samples.current.set(panel.id, offset);
+      }} actions={<div className="panel-actions">
         {!fullscreen && <button title="全屏查看" aria-label={`全屏查看 ${panelTitle(panel)}`}
           onClick={() => act("fullscreen", panel, [])}><VisualIcon name="full" /></button>}
         <button title="面板设置" aria-label={`面板设置 ${panelTitle(panel)}`}
           onClick={() => act("settings", panel, [])}><VisualIcon name="settings" /></button>
         <RunMenu label={`更多操作 ${panelTitle(panel)}`}>
+          <VisualSourceAction />
           <button onClick={() => act("report", panel, [])}>添加到报告</button>
           <button onClick={() => act("panel-link", panel, [])}>复制面板链接</button>
           <button onClick={() => act("copy", panel, [])}>复制面板</button>
@@ -141,14 +122,12 @@ export function RunCharts({ run, metrics, visuals, navigation, workspaceActions 
   const close = () => setDialog(undefined);
   return <>
     <div className="run-chart-toolbar">
-      {navigation}
       <label className="search-control"><VisualIcon name="search" />
         <input type="search" aria-label="搜索面板" placeholder="搜索面板，支持 /正则/" value={search} maxLength={200}
           aria-invalid={!!searchError} onChange={event => setSearch(event.target.value)} />
       </label>
       <div className="run-chart-actions">
         <RunMenu label="工作台操作">
-          {workspaceActions}
           <button onClick={() => setOpen(Object.fromEntries(groupIds.map(id => [id, true])))}>展开所有分区</button>
           <button onClick={() => setOpen(Object.fromEntries(groupIds.map(id => [id, false])))}>折叠所有分区</button>
           <button disabled={!history.undo.length} onClick={() => restore("undo")}>撤销</button>
@@ -184,7 +163,7 @@ export function RunCharts({ run, metrics, visuals, navigation, workspaceActions 
               <button onClick={() => setDialog({ kind: "delete", section })}>删除分区</button>
             </RunMenu>
           </SectionHeading>
-          {expanded && (visible.length ? <div className="run-section-grid"
+          {expanded && (visible.length ? <div className="run-section-grid panel-grid"
             style={{ "--panel-columns": columns } as CSSProperties}>
             {visible.map(panel => renderCard(panel))}
           </div> : <p className="notice">此分区暂无面板。</p>)}
