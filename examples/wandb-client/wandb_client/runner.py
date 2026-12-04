@@ -107,7 +107,7 @@ class Suite:
         finally:
             entry["elapsed_ms"] = elapsed(start)
         entry["actual_status"] = response.status_code
-        if path == "/api/v1/runs" and method == "POST" and key and response.status_code == 401:
+        if path == "/mina/api/v1/runs" and method == "POST" and key and response.status_code == 401:
             raise CheckFailure("目标服务拒绝了管理凭据")
         expect(response.status_code == status, f"预期 HTTP {status}，实际 HTTP {response.status_code}")
         if raw:

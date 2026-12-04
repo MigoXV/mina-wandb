@@ -1,8 +1,10 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 from fastapi.testclient import TestClient
 
-from mina_wandb.web.app import create_app
+from mina_wandb.commands.server import create_app
 
 
 def test_receiver_replays_offsets_and_persists_data(tmp_path):
@@ -13,7 +15,7 @@ def test_receiver_replays_offsets_and_persists_data(tmp_path):
         return TestClient(create_app(path, "s" * 32, "a" * 32, dist=None))
 
     def register(session, key):
-        response = session.post("/api/v1/runs", headers=admin, json={"id": key, "project": "speech"})
+        response = session.post("/mina/api/v1/runs", headers=admin, json={"id": key, "project": "speech"})
         return {"Authorization": "Bearer " + response.json()["api_key"]}
 
     with client() as server:
@@ -26,8 +28,8 @@ def test_receiver_replays_offsets_and_persists_data(tmp_path):
             json.dumps({"_step": 1, "train_loss": 0.2}),
         ]}}}
         assert server.post(endpoint, headers=second, json=chunk).status_code == 403
-        assert server.get("/api/v1/runs").status_code == 200
-        assert server.post("/api/v1/runs", json={"id": "anonymous", "project": "speech"}).status_code == 401
+        assert server.get("/mina/api/v1/runs").status_code == 200
+        assert server.post("/mina/api/v1/runs", json={"id": "anonymous", "project": "speech"}).status_code == 401
         assert server.post(endpoint, json=chunk).status_code == 403
         assert server.post(endpoint, headers=first, json=chunk).status_code == 200
         assert server.post(endpoint, headers=first, json=chunk).status_code == 200
@@ -35,7 +37,7 @@ def test_receiver_replays_offsets_and_persists_data(tmp_path):
         assert server.post(endpoint, headers=first, json=chunk).status_code == 409
 
     with client() as restarted:
-        route = "/api/v1/runs/one/series"
+        route = "/mina/api/v1/runs/one/series"
         query = {"metric": "train_loss", "limit": 1}
         page = restarted.get(route, params=query).json()
         assert page["items"][0]["value"] == 0.5
@@ -43,3 +45,26 @@ def test_receiver_replays_offsets_and_persists_data(tmp_path):
         next_page = restarted.get(route, params=query).json()
         assert [row["value"] for row in next_page["items"]] == [0.2]
         assert next_page["next_cursor"] is None
+
+
+def test_concurrent_stream_writes_commit_one_value_per_offset(tmp_path):
+    app = create_app(tmp_path / "concurrent.sqlite3", "s" * 32, "a" * 32, dist=None)
+    admin = {"Authorization": "Bearer " + "a" * 32}
+    endpoint = "/files/mina/speech/shared/file_stream"
+    with TestClient(app) as server:
+        registered = server.post("/mina/api/v1/runs", headers=admin, json={"id": "shared", "project": "speech"})
+        writer = {"Authorization": "Bearer " + registered.json()["api_key"]}
+        start = Barrier(2)
+
+        def write(value):
+            start.wait(timeout=5)
+            result = server.post(endpoint, headers=writer, json={"files": {"wandb-history.jsonl": {
+                "offset": 0, "content": [json.dumps({"loss": value})],
+            }}})
+            return result.status_code, value
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = sorted(pool.map(write, (0.1, 0.2)))
+        assert [status for status, _ in results] == [200, 409]
+        page = server.get("/mina/api/v1/runs/shared/series", params={"metric": "loss"}).json()
+        assert [(point["offset"], point["value"]) for point in page["items"]] == [(0, results[0][1])]

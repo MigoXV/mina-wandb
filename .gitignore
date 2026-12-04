@@ -5,6 +5,8 @@ data-bin/
 model-bin/
 outputs/
 wandb/
+!src/mina_wandb/wandb/
+!src/mina_wandb/api/wandb/
 tmp_workspace/
 tmp-workspace/
 .hydra

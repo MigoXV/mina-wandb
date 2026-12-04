@@ -2,7 +2,7 @@ import json
 
 from fastapi.testclient import TestClient
 
-from mina_wandb.web.app import create_app
+from mina_wandb.commands.server import create_app
 
 
 def test_panel_share_freezes_points_and_is_readable_after_restart(tmp_path):
@@ -12,7 +12,7 @@ def test_panel_share_freezes_points_and_is_readable_after_restart(tmp_path):
         return TestClient(create_app(database, "s" * 32, "a" * 32, dist=None))
 
     with client() as server:
-        key = server.post("/api/v1/runs", headers={"Authorization": "Bearer " + "a" * 32},
+        key = server.post("/mina/api/v1/runs", headers={"Authorization": "Bearer " + "a" * 32},
                           json={"id": "training", "project": "speech"}).json()["api_key"]
 
         def ingest(offset, value):
@@ -25,23 +25,23 @@ def test_panel_share_freezes_points_and_is_readable_after_restart(tmp_path):
         request = {"kind": "panel", "title": "Score", "runs": ["training"],
                    "panels": [{"id": "score", "metric": "score", "sources": ["score"],
                                "options": {"legend": "bottom"}}]}
-        created = server.post("/api/v1/shares", json=request)
+        created = server.post("/mina/api/v1/shares", json=request)
         assert created.status_code == 201
         share = created.json()
         assert ingest(1, .6).status_code == 200
-        assert server.post("/api/v1/shares", json={**request, "runs": ["unknown"]}).status_code == 404
+        assert server.post("/mina/api/v1/shares", json={**request, "runs": ["unknown"]}).status_code == 404
 
     with client() as restarted:
-        frozen = restarted.get("/api/v1/shares/" + share["id"]).json()
+        frozen = restarted.get("/mina/api/v1/shares/" + share["id"]).json()
         assert frozen["panels"][0]["options"] == {"legend": "bottom"}
         assert [point["value"] for point in frozen["series"][0]["points"]] == [.4]
-        assert len(restarted.get("/api/v1/runs/training/series?metric=score").json()["items"]) == 2
+        assert len(restarted.get("/mina/api/v1/runs/training/series?metric=score").json()["items"]) == 2
 
 
 def test_share_freezes_each_visual_source_using_its_run_key_and_offset(tmp_path):
     with TestClient(create_app(tmp_path / "visuals.sqlite3", "s" * 32, "a" * 32, dist=None)) as server:
         def add_run(run, key, spec):
-            receipt = server.post("/api/v1/runs", headers={"Authorization": "Bearer " + "a" * 32},
+            receipt = server.post("/mina/api/v1/runs", headers={"Authorization": "Bearer " + "a" * 32},
                                   json={"id": run, "project": "compare"}).json()
             headers = {"Authorization": "Bearer " + receipt["api_key"]}
             config = {"_wandb": {"value": {"visualize": {key: {"id": spec}}}}}
@@ -65,15 +65,15 @@ def test_share_freezes_each_visual_source_using_its_run_key_and_offset(tmp_path)
         panel = {"id": "curve", "metric": "curves/precision", "sources": ["curves/precision"],
                  "options": {}, "visual": "table", "visual_sources": sources}
         request = {"kind": "panel", "title": "Comparison", "runs": ["first", "second"], "panels": [panel]}
-        created = server.post("/api/v1/shares", json=request).raise_for_status().json()
-        assert server.post("/api/v1/shares", json={**request, "runs": ["first"]}).status_code == 422
+        created = server.post("/mina/api/v1/shares", json=request).raise_for_status().json()
+        assert server.post("/mina/api/v1/shares", json={**request, "runs": ["first"]}).status_code == 422
         duplicate = {**panel, "visual_sources": [sources[0], sources[0]]}
-        assert server.post("/api/v1/shares", json={**request, "panels": [duplicate]}).status_code == 422
+        assert server.post("/mina/api/v1/shares", json={**request, "panels": [duplicate]}).status_code == 422
         missing = {**panel, "visual_sources": [{**sources[0], "offset": 8}, sources[1]]}
-        assert server.post("/api/v1/shares", json={**request, "panels": [missing]}).status_code == 404
-        server.delete("/api/v1/projects/mina/compare").raise_for_status()
+        assert server.post("/mina/api/v1/shares", json={**request, "panels": [missing]}).status_code == 404
+        server.delete("/mina/api/v1/projects/mina/compare").raise_for_status()
 
-        share = "/api/v1/shares/" + created["id"]
+        share = "/mina/api/v1/shares/" + created["id"]
         visuals = server.get(share).raise_for_status().json()["visuals"]
         assert [(item["run_id"], item["sample"]["offset"], item["definition"]["spec"]) for item in visuals] == [
             ("first", 0, "wandb/line/v0"), ("second", 1, "wandb/scatter/v0"),
@@ -82,3 +82,32 @@ def test_share_freezes_each_visual_source_using_its_run_key_and_offset(tmp_path)
             assert item["sample"]["value"]["snapshot_table"]["data"] == [[score]]
             params = {"run_id": item["run_id"], "path": item["sample"]["value"]["path"]}
             assert server.get(share + "/visual-asset", params=params).raise_for_status().json()["data"] == [[score]]
+
+
+def test_native_share_keeps_raw_epoch_and_chart_settings(tmp_path):
+    with TestClient(create_app(tmp_path / "native.sqlite3", "s" * 32, "a" * 32, dist=None)) as server:
+        receipt = server.post(
+            "/mina/api/v1/runs",
+            headers={"Authorization": "Bearer " + "a" * 32},
+            json={"id": "native-run", "project": "native"},
+        ).raise_for_status().json()
+        server.post(
+            "/files/mina/native/native-run/file_stream",
+            headers={"Authorization": "Bearer " + receipt["api_key"]},
+            json={"files": {"wandb-history.jsonl": {"offset": 0, "content": [
+                json.dumps({"train/loss": 0.5, "train/epoch": 3}),
+            ]}}},
+        ).raise_for_status()
+        options = {"axis": "epoch", "aggregate": "median", "smoothing": 0.6, "smoothingMethod": "gaussian", "interval": "extent"}
+        share = server.post("/mina/api/v1/shares", json={
+            "kind": "panel", "title": "Native chart", "runs": ["native-run"],
+            "panels": [{"id": "loss", "metric": "train/loss", "sources": ["train/loss"],
+                        "chart_kind": "area", "options": options}],
+        }).raise_for_status().json()
+        frozen = server.get(f"/mina/api/v1/shares/{share['id']}").raise_for_status().json()
+        assert frozen["panels"][0]["chart_kind"] == "area"
+        assert frozen["panels"][0]["options"] == options
+        assert {series["metric"]: series["points"][0]["value"] for series in frozen["series"]} == {
+            "train/loss": 0.5, "train/epoch": 3.0,
+        }
+        assert frozen["series"][0]["points"][0]["offset"] == frozen["series"][1]["points"][0]["offset"]

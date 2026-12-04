@@ -16,7 +16,7 @@ from .sample_data import CLASSES, evaluation_note, evaluation_samples, predictio
 from .sdk_process import WORKER, sdk_environment
 
 
-API = "/api/v1"
+API = "/mina/api/v1"
 PROJECTS = f"{API}/projects"
 RUNS = f"{API}/runs"
 SHARES = f"{API}/shares"

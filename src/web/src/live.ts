@@ -1,4 +1,4 @@
-import { engineHref } from "./mount";
+import { engineApiHref } from "./mount";
 import type { ProjectKey } from "./api";
 
 type ProjectChange = { kind: "projects"; projects: ProjectKey[]; deleted: boolean };
@@ -28,7 +28,7 @@ export function connectLive() {
   let reconnect = 0;
 
   function open() {
-    source = new EventSource(engineHref("/api/v1/events"));
+    source = new EventSource(engineApiHref("/events"));
     source.addEventListener("sync", () => {
       connected = true;
       notify({ kind: "sync" });

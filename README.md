@@ -58,18 +58,22 @@ VS Code 后端调试会自动构建前端。默认允许直接登记和上报，
 在训练环境安装 `wandb==0.28.0`，运行[最小上报示例](examples/wandb-report/README.md)时只需设置 `WANDB_BASE_URL`。
 调用 `wandb.init()` 时，服务会自动创建所需的 Project 和 Run。示例在 SDK 初始化时提供固定占位值，服务在内网模式下不校验此值。
 
-已有客户端可以继续调用 `POST /api/v1/runs`，提交 `id`、`project`、可选 `entity`（默认 `mina`）和显示名 `name`。若部署时同时设置 `MINA_WANDB_SECRET` 和 `MINA_WANDB_ADMIN_KEY`，该实例仍沿用管理凭据登记与逐 Run 写入鉴权。
+自研业务接口统一使用 `/mina/api/v1`。升级时将旧业务路径 `/api/v1/…` 替换为 `/mina/api/v1/…`。
+Mina 浏览器端可继续请求宿主的 `/visual-engine/api/v1/…`，由 Mina 代理转发到引擎的新前缀。Mina 服务端的 Project 目录、指标读取和 Run 登记直接调用新前缀。
+官方 W&B SDK 和 CLI 继续使用同一服务基地址及原有 `/graphql`、`/files/…/file_stream`、`/sdk-files/…`、`/sdk-table-data/…` 协议路径。
+
+使用 `POST /mina/api/v1/runs` 预先登记运行，提交 `id`、`project`、可选 `entity`（默认 `mina`）和显示名 `name`。若部署时同时设置 `MINA_WANDB_SECRET` 和 `MINA_WANDB_ADMIN_KEY`，该实例仍沿用管理凭据登记与逐 Run 写入鉴权。
 同一 `entity/project` 下登记多个 Run 时，服务复用已有 Project。SDK 日志中的 Project 与 Run 链接可直接打开网页。[查看已实现的 SDK 可视化与兼容范围](docs/sdk-visualizations.md)
 
-`GET /api/v1/runs`、`/api/v1/runs/{id}`、`/metrics` 和
+`GET /mina/api/v1/runs`、`/mina/api/v1/runs/{id}`、`/metrics` 和
 `/series` 提供无需凭据的只读查询。
 Run 列表可同时使用 `entity` 和 `project` 查询参数限定归属。
-Project 目录使用 `GET /api/v1/projects`，支持 `search`、`cursor` 和 `limit`。
-`GET /api/v1/projects/summary` 返回项目总数、运行总数和最近运行的 ID、名称及项目归属。
-`POST /api/v1/projects` 创建 Project，接受 `entity`（默认 `mina`）、`project` 和可选的 `description`。工程名即 `project`，允许 1–128 个英文字母、数字、下划线或短横线，同一 Entity 中不得重名。
-`GET /api/v1/projects/{entity}/{project}` 查询详情，`PUT` 同一路径更新 `description`。读接口的兼容字段 `name` 等于 `project`。这些 Project 操作无需凭据。
+Project 目录使用 `GET /mina/api/v1/projects`，支持 `search`、`cursor` 和 `limit`。
+`GET /mina/api/v1/projects/summary` 返回项目总数、运行总数和最近运行的 ID、名称及项目归属。
+`POST /mina/api/v1/projects` 创建 Project，接受 `entity`（默认 `mina`）、`project` 和可选的 `description`。工程名即 `project`，允许 1–128 个英文字母、数字、下划线或短横线，同一 Entity 中不得重名。
+`GET /mina/api/v1/projects/{entity}/{project}` 查询详情，`PUT` 同一路径更新 `description`。读接口的兼容字段 `name` 等于 `project`。这些 Project 操作无需凭据。
 `series` 请求需要 `metric`，可选 `start_step`、`end_step`、
 `cursor` 和 `limit`。返回的 `next_cursor` 为下一页游标。
-`GET /api/v1/events` 为浏览器提供 `sync`、`projects` 和 `run` 通知，实际数据仍由上述查询接口返回。当前单进程服务在提交写入后发布通知。反向代理应关闭此路径的响应缓冲，并允许 SSE 长连接。
-`POST /api/v1/shares` 创建面板或报告快照，接收 `kind`、`title`、运行 ID 列表 `runs` 和 `panels`，返回查看路径。每份快照最多保存 50,000 个数据点。`GET /api/v1/shares/{share_id}` 读取固定快照，持有链接即可访问。可视化接口使用 `/api/v1/runs/{id}/visuals`、`/visual-samples`、`/visual-table`、`/visual-asset` 和 `/logs`。
+`GET /mina/api/v1/events` 为浏览器提供 `sync`、`projects` 和 `run` 通知，实际数据仍由上述查询接口返回。当前单进程服务在提交写入后发布通知。反向代理应关闭此路径的响应缓冲，并允许 SSE 长连接。
+`POST /mina/api/v1/shares` 创建面板或报告快照，接收 `kind`、`title`、运行 ID 列表 `runs` 和 `panels`，返回查看路径。每份快照最多保存 50,000 个数据点。`GET /mina/api/v1/shares/{share_id}` 读取固定快照，持有链接即可访问。可视化接口使用 `/mina/api/v1/runs/{id}/visuals`、`/visual-samples`、`/visual-table`、`/visual-asset` 和 `/logs`。
 `poetry run pytest` 包括真实官方 SDK 的网络写入测试。

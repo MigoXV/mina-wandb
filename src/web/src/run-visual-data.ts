@@ -1,4 +1,4 @@
-import { engineHref } from "./mount";
+import { engineApiHref } from "./mount";
 import type { Page } from "./api";
 
 export type VisualKind = "text" | "image" | "audio" | "video" | "html" | "table" | "histogram" |
@@ -12,8 +12,8 @@ export type VisualSample = { offset: number; step: number; kind: VisualKind; val
 export type VisualPage = Page<VisualSample, number>;
 
 export function assetHref(run: string, path: string, share?: string) {
-  if (share) return engineHref("/api/v1/shares/") + encodeURIComponent(share) + "/visual-asset?" + new URLSearchParams({ path, run_id: run });
-  return engineHref("/api/v1/runs/") + encodeURIComponent(run) + "/visual-asset?" + new URLSearchParams({ path });
+  if (share) return engineApiHref("/shares/") + encodeURIComponent(share) + "/visual-asset?" + new URLSearchParams({ path, run_id: run });
+  return engineApiHref("/runs/") + encodeURIComponent(run) + "/visual-asset?" + new URLSearchParams({ path });
 }
 
 export function asObject(value: unknown): Record<string, unknown> {

@@ -1,4 +1,4 @@
-import { engineHref } from "./mount";
+import { engineApiHref } from "./mount";
 export type Run = {
   id: string;
   project: string;
@@ -34,7 +34,7 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const result = await fetch(engineHref("/api/v1" + path), {
+  const result = await fetch(engineApiHref(path), {
     ...options,
     headers: { "Content-Type": "application/json", ...options.headers },
   });

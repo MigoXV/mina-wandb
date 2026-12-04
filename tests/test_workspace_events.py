@@ -6,7 +6,7 @@ import time
 import httpx
 import uvicorn
 
-from mina_wandb.web.app import create_app
+from mina_wandb.commands.server import create_app
 
 
 def read_events(response):
@@ -48,7 +48,7 @@ def check_workspace_events(base, admin):
     registration = {**main, "id": "test-run"}
     path = "/files/mina/training/test-run/file_stream"
     with httpx.Client(base_url=base, timeout=2) as client:
-        with client.stream("GET", "/api/v1/events") as response:
+        with client.stream("GET", "/mina/api/v1/events") as response:
             assert response.headers["content-type"].startswith("text/event-stream")
             assert response.headers["x-accel-buffering"] == "no"
             events = read_events(response)
@@ -61,18 +61,18 @@ def check_workspace_events(base, admin):
                 assert next(events) == ("run", {**registration, "registered": registered,
                                                 "listChanged": list_changed, "seriesChanged": series_changed})
 
-            assert client.post("/api/v1/projects", json=peer).status_code == 201
+            assert client.post("/mina/api/v1/projects", json=peer).status_code == 201
             projects(peer)
-            assert client.get("/api/v1/projects/peer/training").json()["name"] == "training"
-            assert client.put("/api/v1/projects/peer/training", json={"description": "Updated"}).status_code == 200
+            assert client.get("/mina/api/v1/projects/peer/training").json()["name"] == "training"
+            assert client.put("/mina/api/v1/projects/peer/training", json={"description": "Updated"}).status_code == 200
             projects(peer)
 
             headers = {"Authorization": f"Bearer {admin}"}
-            record = client.post("/api/v1/runs", headers=headers, json=registration).json()
+            record = client.post("/mina/api/v1/runs", headers=headers, json=registration).json()
             projects(main)
             run_event(registered=True, list_changed=True)
-            assert client.get("/api/v1/projects/mina/training").json()["run_count"] == 1
-            assert client.post("/api/v1/runs", headers=headers, json=registration).status_code == 200
+            assert client.get("/mina/api/v1/projects/mina/training").json()["run_count"] == 1
+            assert client.post("/mina/api/v1/runs", headers=headers, json=registration).status_code == 200
 
             writer = {"Authorization": "Bearer " + record["api_key"]}
             activation = {"operationName": "UpsertBucket", "variables": {
@@ -90,25 +90,25 @@ def check_workspace_events(base, admin):
             assert ingest(0, '{"loss": 0.2}', "invalid").status_code == 422
             assert ingest(0, '{"loss": 0.5}').status_code == 200
             run_event(series_changed=True)
-            assert client.get("/api/v1/runs/test-run/series?metric=loss").json()["items"][0]["value"] == 0.5
+            assert client.get("/mina/api/v1/runs/test-run/series?metric=loss").json()["items"][0]["value"] == 0.5
             assert ingest(0, '{"loss": 0.5}').status_code == 200
             summary = {"files": {"wandb-summary.json": {"content": ['{"loss": 0.3}']}}}
             assert client.post(path, headers=writer, json=summary).status_code == 200
             run_event()
-            assert client.get("/api/v1/runs/test-run").json()["summary"] == {"loss": 0.3}
+            assert client.get("/mina/api/v1/runs/test-run").json()["summary"] == {"loss": 0.3}
             assert client.post(path, headers=writer, json=summary).status_code == 200
             assert ingest(1, '{"loss": 0.3}', complete=True).status_code == 200
             run_event(list_changed=True, series_changed=True)
-            assert client.get("/api/v1/runs/test-run").json()["state"] == "finished"
+            assert client.get("/mina/api/v1/runs/test-run").json()["state"] == "finished"
 
             missing = {**main, "project": "missing"}
-            assert client.post("/api/v1/projects/delete", json={"projects": [main, missing]}).status_code == 409
-            assert client.delete("/api/v1/projects/peer/training").status_code == 204
+            assert client.post("/mina/api/v1/projects/delete", json={"projects": [main, missing]}).status_code == 409
+            assert client.delete("/mina/api/v1/projects/peer/training").status_code == 204
             projects(peer, deleted=True)
-            assert client.get("/api/v1/runs/test-run").status_code == 200
-            assert client.post("/api/v1/projects/delete", json={"projects": [main]}).status_code == 204
+            assert client.get("/mina/api/v1/runs/test-run").status_code == 200
+            assert client.post("/mina/api/v1/projects/delete", json={"projects": [main]}).status_code == 204
             projects(main, deleted=True)
-            assert client.get("/api/v1/runs/test-run").status_code == 404
+            assert client.get("/mina/api/v1/runs/test-run").status_code == 404
 
-        with client.stream("GET", "/api/v1/events") as response:
+        with client.stream("GET", "/mina/api/v1/events") as response:
             assert next(read_events(response)) == ("sync", {})
