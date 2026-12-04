@@ -4,7 +4,10 @@ import json
 import re
 from itertools import chain, filterfalse
 
-from mina_wandb.web.table_uploads import table_reference
+from sqlalchemy import select
+
+from mina_wandb.models.tables import visual_assets
+from mina_wandb.workspace.artifacts import table_reference
 
 MAX_TABLE_ROWS = 10000
 
@@ -31,9 +34,12 @@ def scope_cells(value, root):
 
 def read_json(db, run_id, path):
     resolved = table_reference(db, run_id, path)
-    row = db.execute("SELECT data FROM visual_assets WHERE run_id=? AND path=? AND mime='application/json'",
-                     (run_id, resolved)).fetchone() if resolved else None
-    return json.loads(row[0], parse_constant=lambda _: None) if row else None
+    if not resolved:
+        return None
+    data = db.scalar(select(visual_assets.c.data).where(
+        visual_assets.c.run_id == run_id, visual_assets.c.path == resolved, visual_assets.c.mime == "application/json",
+    ))
+    return json.loads(data, parse_constant=lambda _: None) if data is not None else None
 
 
 def concat(tables):

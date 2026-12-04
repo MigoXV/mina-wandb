@@ -4,9 +4,6 @@ import asyncio
 import json
 from threading import Lock
 
-from fastapi.responses import StreamingResponse
-
-
 SYNC = 'event: sync\nretry: 1500\ndata: {}\n\n'
 
 
@@ -51,9 +48,3 @@ class WorkspaceEvents:
         finally:
             with self._lock:
                 self._subscribers.pop(queue, None)
-
-    def response(self):
-        return StreamingResponse(self.stream(), media_type="text/event-stream", headers={
-            "Cache-Control": "no-cache, no-transform",
-            "X-Accel-Buffering": "no",
-        })

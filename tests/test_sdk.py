@@ -10,7 +10,7 @@ import httpx
 import uvicorn
 from fastapi.responses import JSONResponse
 
-from mina_wandb.web.app import create_app
+from mina_wandb.commands.server import create_app
 
 
 def test_official_sdk(tmp_path, monkeypatch):
@@ -96,8 +96,8 @@ r.finish()
 """,
             ], cwd=tmp_path, env=env, timeout=30, capture_output=True, text=True)
             assert finished.returncode == 0, finished.stderr
-            head = httpx.get(base + "/api/v1/runs/test-sdk").raise_for_status().json()
-            series = httpx.get(base + "/api/v1/runs/test-sdk/series",
+            head = httpx.get(base + "/mina/api/v1/runs/test-sdk").raise_for_status().json()
+            series = httpx.get(base + "/mina/api/v1/runs/test-sdk/series",
                                params={"metric": "loss"}).json()
             assert [(point["step"], point["value"]) for point in series["items"]] == [
                 (17, 1.5), (18, 0.8)
@@ -108,7 +108,7 @@ r.finish()
             }}).status_code == 409
             assert httpx.post(base + "/files/mina/other-project/test-sdk/file_stream", json={}).status_code == 403
             assert head["config"] == {"batch_size": 4, "epochs": 3, "imgsz": 320}
-            catalog = httpx.get(base + "/api/v1/runs/test-sdk/visuals").raise_for_status().json()
+            catalog = httpx.get(base + "/mina/api/v1/runs/test-sdk/visuals").raise_for_status().json()
             kinds = {item["key"]: item["kind"] for item in catalog["items"]}
             assert kinds.items() >= {"caption": "text", "audio": "audio", "pictures": "image",
                                      "hist": "histogram", "samples": "table", "confusion_table": "table",
@@ -117,7 +117,7 @@ r.finish()
             assert catalog["settings"]["charts"]["pr_table"]["fields"]["x"] == "recall"
             assert catalog["settings"]["charts"]["roc_table"]["fields"]["x"] == "fpr"
             assert [row.get("sdk_step") for row in series["items"]] == [2, 3]
-            root = base + "/api/v1/runs/test-sdk"
+            root = base + "/mina/api/v1/runs/test-sdk"
 
             def sample_record(key):
                 return httpx.get(root + "/visual-samples", params={"key": key}).raise_for_status().json()["items"][0]
@@ -160,7 +160,7 @@ r.finish()
             assert sample_record("confusion_matrix")["step"] == 4
             matrix = asset(sample("confusion_table")["artifact_path"]).raise_for_status().json()
             assert ["b", "a", 1] in matrix["data"]
-            snapshot = httpx.post(base + "/api/v1/shares", json={
+            snapshot = httpx.post(base + "/mina/api/v1/shares", json={
                 "kind": "panel", "title": "Snapshot", "runs": ["test-sdk"], "panels": [{
                     "id": "sample-table", "metric": "samples", "options": {},
                     "sources": ["samples"], "visual": "table", "visual_offset": 1,
@@ -172,9 +172,9 @@ r.finish()
                                   "wandb-events.jsonl": {"offset": 0, "content": ['{"system.cpu":31,"_timestamp":120}']},
                               }}).is_success
             assert httpx.get(root + "/series", params={"metric": "System/cpu"}).json()["items"][0]["value"] == 31
-            assert httpx.delete(base + "/api/v1/projects/mina/project").status_code == 204
+            assert httpx.delete(base + "/mina/api/v1/projects/mina/project").status_code == 204
             assert asset(table_ref).status_code == 404
-            share = base + "/api/v1/shares/" + snapshot["id"]
+            share = base + "/mina/api/v1/shares/" + snapshot["id"]
             assert httpx.get(share).json()["visuals"][0]["sample"]["step"] == 18
             frozen_table = httpx.get(share).json()["visuals"][0]["sample"]["value"]["snapshot_table"]
             assert frozen_table["data"][0][1]["path"].startswith("wandb-client-artifact://")

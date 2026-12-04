@@ -9,33 +9,6 @@ MAX_RUN_MEDIA = 512 * 1024 * 1024
 SUMMARY_OFFSET = 2**53 - 1
 UPLOAD_OFFSET = SUMMARY_OFFSET - 1
 
-SCHEMA = """
-    CREATE TABLE IF NOT EXISTS visual_samples (
-        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-        key TEXT NOT NULL, offset INTEGER NOT NULL, step INTEGER NOT NULL,
-        kind TEXT NOT NULL, value TEXT NOT NULL,
-        PRIMARY KEY (run_id,key,offset)
-    );
-    CREATE TABLE IF NOT EXISTS visual_assets (
-        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-        path TEXT NOT NULL, size INTEGER NOT NULL, mime TEXT NOT NULL,
-        digest TEXT NOT NULL, data BLOB NOT NULL,
-        PRIMARY KEY (run_id,path)
-    );
-    CREATE TABLE IF NOT EXISTS run_visual_settings (
-        run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
-        settings TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS run_console (
-        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-        offset INTEGER NOT NULL, line TEXT NOT NULL, PRIMARY KEY(run_id,offset)
-    );
-    CREATE TABLE IF NOT EXISTS run_system (
-        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-        offset INTEGER NOT NULL, line TEXT NOT NULL, PRIMARY KEY(run_id,offset)
-    );
-"""
-
 VISUAL_TYPES = {
     "image-file": "image", "images/separated": "image",
     "audio-file": "audio", "audio": "audio",

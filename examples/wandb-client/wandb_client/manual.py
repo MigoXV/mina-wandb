@@ -103,7 +103,7 @@ class ManualRun:
 
     def request(self, client, method, path, status=200, **kwargs):
         response = client.request(method, path, **kwargs)
-        if response.status_code == 401 and path == "/api/v1/runs":
+        if response.status_code == 401 and path == "/mina/api/v1/runs":
             raise WorkerError("目标服务拒绝了管理凭据")
         if response.status_code != status:
             raise WorkerError(f"目标服务返回 HTTP {response.status_code}，预期 HTTP {status}")
@@ -140,7 +140,7 @@ class ManualRun:
         self.state = {"status": "idle"}
         headers = {"Authorization": f"Bearer {self.admin}"} if self.admin else {}
         with self.client() as client:
-            record = self.request(client, "POST", "/api/v1/runs", headers=headers,
+            record = self.request(client, "POST", "/mina/api/v1/runs", headers=headers,
                                   json={**identity, "id": run_id, "name": "手动仿真训练"})
         self.state.update(project=project, project_name=project, project_url=f"{self.target}/?{urlencode(identity)}",
                           count=0, step=0, confirmed_step=None, sample=None)
@@ -171,7 +171,7 @@ class ManualRun:
         with self.client() as client:
             while monotonic() < deadline:
                 try:
-                    response = client.get(f"/api/v1/runs/{self.state['run_id']}/series", timeout=1,
+                    response = client.get(f"/mina/api/v1/runs/{self.state['run_id']}/series", timeout=1,
                                           params={"metric": LOSS, "start_step": step, "end_step": step})
                     if response.is_success and any(point["step"] == step for point in response.json()["items"]):
                         return True
@@ -189,8 +189,8 @@ class ManualRun:
         self.worker = None
         run_id = self.state["run_id"]
         with self.client() as client:
-            head = self.request(client, "GET", f"/api/v1/runs/{run_id}")
-            metrics = self.request(client, "GET", f"/api/v1/runs/{run_id}/metrics")["items"]
+            head = self.request(client, "GET", f"/mina/api/v1/runs/{run_id}")
+            metrics = self.request(client, "GET", f"/mina/api/v1/runs/{run_id}/metrics")["items"]
         loss = next((row for row in metrics if row["metric"] == LOSS), {})
         if head["state"] != "finished" or loss.get("points", 0) != self.state["count"]:
             raise WorkerError("SDK 已结束，目标服务的 Run 状态或日志条数与预期不符")

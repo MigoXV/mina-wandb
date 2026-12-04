@@ -17,7 +17,7 @@ def serve(
     host: Annotated[str, typer.Option(envvar="MINA_WANDB_HOST")] = "127.0.0.1",
     port: Annotated[int, typer.Option(envvar="MINA_WANDB_PORT")] = 18013,
 ):
-    uvicorn.run("mina_wandb.web.app:create_app", factory=True, host=host, port=port,
+    uvicorn.run("mina_wandb.commands.server:create_app", factory=True, host=host, port=port,
                 timeout_graceful_shutdown=5)
 
 

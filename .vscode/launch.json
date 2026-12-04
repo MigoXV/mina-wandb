@@ -11,7 +11,7 @@
       "envFile": "${workspaceFolder}/.env",
       "preLaunchTask": "web: build",
       "args": [
-        "mina_wandb.web.app:create_app",
+        "mina_wandb.commands.server:create_app",
         "--factory",
         "--host",
         "127.0.0.1",
