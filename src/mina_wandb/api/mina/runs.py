@@ -24,6 +24,10 @@ def runs(store: StoreDep, project: str | None = None, search: str = "", cursor: 
 def run(run_id: str, store: StoreDep):
     return store.require_run(run_id)
 
+@router.delete("/{run_id}", status_code=204, dependencies=[Depends(require_admin)])
+def delete_run(run_id: str, store: StoreDep):
+    store.delete_run(run_id)
+
 @router.get("/{run_id}/metrics")
 def metrics(run_id: str, store: StoreDep):
     store.require_run(run_id)

@@ -2,8 +2,9 @@ import { useId, useRef } from "react";
 import type { Run } from "../api";
 import { makeMetric, panelRuns, usePanelData, type RawSeries } from "./data";
 import { exportChart } from "./export";
+import type { PanelGrip } from "./heading";
 import { VisualIcon, type VisualIconName } from "./icon";
-import { panelTitle, type ChartSettings, type VisualPanel } from "./model";
+import { panelTitle, resolveChartSettings, type ChartSettings, type VisualPanel } from "./model";
 import { MetricPanel } from "./panel";
 
 export type PanelAction = "alert" | "fullscreen" | "settings" | "analysis" | "report" | "panel-link" | "report-link" | "copy" | "move" | "remove";
@@ -13,12 +14,13 @@ const menuItems: readonly [PanelAction, string, VisualIconName][] = [
   ["report-link", "在报告中分享", "share"], ["copy", "复制面板", "copy"], ["move", "移至分组", "move"], ["remove", "删除面板", "remove"],
 ];
 
-export function ChartCard({ panel, runs, defaults, fixed, fullscreen, onAction, onError }: {
+export function ChartCard({ panel, runs, defaults, fixed, fullscreen, onAction, onError, grip, dropEdge }: {
   panel: VisualPanel; runs: Run[]; defaults: ChartSettings; fixed?: RawSeries[]; fullscreen?: boolean;
   onAction?: (action: PanelAction, panel: VisualPanel, raw: RawSeries[]) => void;
   onError: (error: string) => void;
+  grip?: PanelGrip; dropEdge?: "before" | "after";
 }) {
-  const settings = { ...defaults, ...panel.options };
+  const settings = resolveChartSettings(defaults, panel.options);
   const chosenRuns = panelRuns(runs, settings.maxRuns);
   const { raw, error } = usePanelData(panel, chosenRuns, fixed);
   const metric = makeMetric(panel, chosenRuns, raw, settings);
@@ -79,9 +81,10 @@ export function ChartCard({ panel, runs, defaults, fixed, fullscreen, onAction, 
     </div>
   );
   return (
-    <div ref={host} className={`chart-shell${fullscreen ? " chart-shell-full" : ""}`}>
+    <div ref={host} className={`chart-shell${fullscreen ? " chart-shell-full" : ""}`}
+      data-panel-card={grip ? panel.id : undefined} data-panel-drop={dropEdge}>
       <MetricPanel panel={panel} metric={metric} settings={settings}
-        actions={actions} syncId={fullscreen || settings.axis !== defaults.axis ? undefined : "metric-" + settings.axis} fullscreen={fullscreen} />
+        actions={actions} grip={grip} syncId={fullscreen || settings.axis !== defaults.axis ? undefined : "metric-" + settings.axis} fullscreen={fullscreen} />
       {error && <p className="chart-error" role="status">{error}</p>}
     </div>
   );

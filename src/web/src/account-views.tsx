@@ -5,6 +5,7 @@ import { embedded } from "./mount";
 import { navigate, localHref, projectPath, readWorkspaceUrl } from "./navigation";
 import type { ProjectKey } from "./api";
 import { defaultSettings, type VisualPanel, type PanelOptions } from "./charts/model";
+import { isSmoothingMethod } from "./charts/smoothing";
 import { asObject } from "./run-visual-data";
 
 type Configuration = {
@@ -44,6 +45,9 @@ async function request<T>(path: string, signal?: AbortSignal, method = "GET", bo
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
 const stringValue = (value: unknown) => (typeof value === "string" ? value : "");
+const panelOrder = (value: unknown) => Object.fromEntries(
+  Object.entries(asObject(value)).map(([group, ids]) => [group, strings(ids)]),
+);
 
 function options(value: unknown): PanelOptions {
   const data = asObject(value);
@@ -54,6 +58,7 @@ function options(value: unknown): PanelOptions {
     if (typeof data[key] === "boolean") result[key] = data[key];
   for (const key of ["smoothing", "xMin", "xMax", "yMin", "yMax", "maxRuns"] as const)
     if (typeof data[key] === "number") result[key] = data[key];
+  if (isSmoothingMethod(data.smoothingMethod)) result.smoothingMethod = data.smoothingMethod;
   if (data.axis === "timestamp" || data.axis === "globalStep") result.axis = data.axis;
   if (
     data.legend === "none" ||
@@ -114,6 +119,7 @@ function unpack(config: Configuration, scope: string): Preferences {
         : [],
       defaults: { ...defaultSettings, ...options(run.defaults) },
       order: strings(run.order),
+      panelOrder: panelOrder(run.panelOrder),
       hidden: strings(run.hidden),
     };
   }
@@ -135,6 +141,7 @@ function unpack(config: Configuration, scope: string): Preferences {
     ];
   });
   values["section-order" + scope] = config.sections.map((s) => String(s.name ?? s.id));
+  values["panel-order" + scope] = panelOrder(config.layout.panel_order);
   values["collapsed-groups" + scope] = Object.fromEntries(
     config.sections
       .filter((s) => typeof s.collapsed === "boolean")
@@ -143,6 +150,7 @@ function unpack(config: Configuration, scope: string): Preferences {
   const settings = options(config.layout.settings);
   values["axis" + scope] = settings.axis ?? "globalStep";
   values["smoothing" + scope] = settings.smoothing ?? 0;
+  values["smoothing-method" + scope] = settings.smoothingMethod;
   values["hidden-panels" + scope] = strings(config.layout.removed_metrics).map(metricName);
   values["metric-search" + scope] = stringValue(config.filters.panel_search);
   values["run-search" + scope] = stringValue(config.filters.run_search);
@@ -169,8 +177,10 @@ function pack(
         ...asObject(previous?.layout.settings),
         axis: values["axis" + scope] || "globalStep",
         smoothing: values["smoothing" + scope] || 0,
+        smoothingMethod: values["smoothing-method" + scope],
       },
       removed_metrics: values["hidden-panels" + scope] ?? [],
+      panel_order: values["panel-order" + scope] ?? {},
       wandb: Object.fromEntries(Object.entries(values).filter(([key]) => isRunPreference(key))),
     },
     sections: [...new Set([...order, ...Object.keys(open)])].map((id) => ({

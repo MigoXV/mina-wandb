@@ -4,6 +4,7 @@ import { AlertDialog } from "./alerts";
 import { panelSearch } from "./chart-catalog";
 import { useAlerts } from "./alert-state";
 import { ChartCard, type PanelAction } from "./charts/card";
+import type { PanelGrip } from "./charts/heading";
 import type { RawSeries } from "./charts/data";
 import { VisualIcon } from "./charts/icon";
 import { panelTitle, type VisualPanel } from "./charts/model";
@@ -17,6 +18,8 @@ import type { VisualCatalog } from "./run-visual-data";
 import { SectionHeading } from "./section-heading";
 import { moveSection, useSectionReorder } from "./section-reorder";
 import { SectionPage } from "./section-page";
+import { movePanel, usePanelReorder } from "./panel-reorder";
+import { useProjectSmoothing } from "./project-smoothing";
 import { freezePanel, newPanelId, usePreference } from "./workspace-state";
 
 type Section = ReturnType<typeof runSections>[number];
@@ -25,11 +28,12 @@ type Dialog =
   | { kind: "section"; section?: Section; near?: string; after?: boolean }
   | { kind: "delete"; section: Section }
   | { kind: "settings" | "analysis" | "move" | "alert" | "full"; panel: VisualPanel; raw: RawSeries[] }
-  | { kind: "defaults" | "report" | "alerts" }
+  | { kind: "report" | "alerts" }
   | { kind: "link"; url: string };
 
-export function RunCharts({ run, metrics, visuals }: {
+export function RunCharts({ run, metrics, visuals, visible, defaultsOpen, onDefaultsClose }: {
   run: RunDetailRecord; metrics: string[]; visuals: VisualCatalog;
+  visible: boolean; defaultsOpen: boolean; onDefaultsClose: () => void;
 }) {
   const [storedLayout, save] = usePreference("run-layout/" + run.id, initialRunLayout);
   const layout = updateRunLayout(storedLayout, visuals);
@@ -46,7 +50,8 @@ export function RunCharts({ run, metrics, visuals }: {
   const available = [...metrics.map(scalarPanel),
     ...visuals.items.map(item => visualPanel(item, visuals))];
   const groupIds = sections.map(section => section.id);
-  const defaults = layout.defaults;
+  const [smoothing, setSmoothing] = useProjectSmoothing(run);
+  const defaults = { ...layout.defaults, ...smoothing };
   const filter = search.trim();
   const { match, error: searchError } = panelSearch(filter);
   const visibleSections = sections.map(section => ({ section, panels: section.panels.filter(match) }))
@@ -61,6 +66,24 @@ export function RunCharts({ run, metrics, visuals }: {
   const reorder = useSectionReorder(visibleSections.map(({ section }) => section.id),
     (from, to) => edit({ ...layout, order: moveSection(groupIds, from, to) }),
     (from, to) => pinned.has(from) === pinned.has(to));
+  const panelReorder = usePanelReorder((id, target) => {
+    const source = sections.find(section => section.panels.some(panel => panel.id === id));
+    const destination = sections.find(section => section.id === target.group);
+    const panel = source?.panels.find(item => item.id === id);
+    if (!source || !destination || !panel) return;
+    const ids = (section: Section) => section.panels.map(item => item.id);
+    const saved = { ...layout.panelOrder };
+    for (const section of [source, destination]) if (section.sort) saved[section.id] = ids(section);
+    let next: RunLayout = { ...layout, panelOrder: movePanel(saved, panel, target, ids(source), ids(destination)) };
+    if (source.id === destination.id) {
+      if (source.sort) next = withSection(next, { ...source, sort: false });
+    } else {
+      next = withPanel(next, { ...panel, group: destination.id, moved: true });
+      if (destination.sort) next = withSection(next, { ...destination, sort: false });
+      setOpen(current => ({ ...current, [destination.id]: true }));
+    }
+    edit(next);
+  });
 
   function restore(direction: "undo" | "redo") {
     const next = history[direction].at(-1);
@@ -93,10 +116,12 @@ export function RunCharts({ run, metrics, visuals }: {
     else setDialog({ kind: kind === "fullscreen" ? "full" : kind, panel, raw });
   }
 
-  function renderCard(panel: VisualPanel, fullscreen = false) {
+  function renderCard(panel: VisualPanel, fullscreen = false, grip?: PanelGrip) {
+    const dropEdge = panelReorder.drop?.id === panel.id ? (panelReorder.drop.after ? "after" : "before") : undefined;
     if (!panel.visual) return <ChartCard key={panel.id} panel={panel} runs={[run]} defaults={defaults}
-      onAction={act} onError={setNotice} fullscreen={fullscreen} />;
-    return <RunVisualCard key={panel.id} run={run.id} runLabel={run.name} name={panel.metric} kind={panel.visual} title={panelTitle(panel)} fullscreen={fullscreen}
+      onAction={act} onError={setNotice} fullscreen={fullscreen} grip={grip} dropEdge={dropEdge} />;
+    return <RunVisualCard key={panel.id} panelId={panel.id} run={run.id} runLabel={run.name} name={panel.metric} kind={panel.visual}
+      title={panelTitle(panel)} fullscreen={fullscreen} grip={grip} dropEdge={dropEdge}
       definition={visuals.settings.charts?.[panel.metric]}
       browsing={visualBrowsing.get(panel.id)}
       onBrowse={browse => setVisualBrowsing(current => new Map(current).set(panel.id, browse))}
@@ -121,6 +146,7 @@ export function RunCharts({ run, metrics, visuals }: {
 
   const close = () => setDialog(undefined);
   return <>
+    <div hidden={!visible}>
     <div className="run-chart-toolbar">
       <label className="search-control"><VisualIcon name="search" />
         <input type="search" aria-label="搜索面板" placeholder="搜索面板，支持 /正则/" value={search} maxLength={200}
@@ -131,7 +157,6 @@ export function RunCharts({ run, metrics, visuals }: {
           <VisualIcon name="plus" />添加面板
         </button>
         <RunMenu label="图表操作">
-          <button type="button" onClick={() => setDialog({ kind: "defaults" })}>图表设置</button>
           <button type="button" onClick={() => setDialog({ kind: "report" })}>新建报告</button>
           <button onClick={() => setOpen(Object.fromEntries(groupIds.map(id => [id, true])))}>展开所有分区</button>
           <button onClick={() => setOpen(Object.fromEntries(groupIds.map(id => [id, false])))}>折叠所有分区</button>
@@ -141,13 +166,14 @@ export function RunCharts({ run, metrics, visuals }: {
         </RunMenu>
       </div>
     </div>
-    <div className="run-sections" data-section-scope="" {...reorder.scope}>
+    <div data-panel-scope="" {...panelReorder.scope}><div className="run-sections" data-section-scope="" {...reorder.scope}>
       {visibleSections.map(({ section, panels }) => {
         const expanded = !!filter || (open[section.id] ?? section.id === groupIds[0]);
         return <SectionPage key={section.id} title={section.title} panels={panels} query={filter} expanded={expanded}
           maxColumns={section.columns}>{(visible, controls, columns) =>
         <section className="run-chart-section" data-section-id={section.id}
-          data-drop-edge={reorder.drop?.id === section.id ? reorder.drop.edge : undefined}>
+          data-drop-edge={reorder.drop?.id === section.id ? reorder.drop.edge : undefined}
+          data-panel-drop-group={panelReorder.drop?.group === section.id && !panelReorder.drop.id || undefined}>
           <SectionHeading title={section.title} count={panels.length} expanded={expanded}
             grip={reorder.grip(section.id)} controls={controls}
             onToggle={() => setOpen(current => ({ ...current, [section.id]: !expanded }))}>
@@ -165,15 +191,16 @@ export function RunCharts({ run, metrics, visuals }: {
               <button onClick={() => setDialog({ kind: "delete", section })}>删除分区</button>
             </RunMenu>
           </SectionHeading>
-          {expanded && (visible.length ? <div className="run-section-grid panel-grid"
+          {expanded && (visible.length ? <div className="run-section-grid panel-grid" data-panel-columns={columns}
             style={{ "--panel-columns": columns } as CSSProperties}>
-            {visible.map(panel => renderCard(panel))}
+            {visible.map(panel => renderCard(panel, false, panelReorder.grip(panel.id, section.id, visible.map(item => item.id))))}
           </div> : <p className="notice">此分区暂无面板。</p>)}
         </section>}</SectionPage>;
       })}
       {!sections.some(section => section.panels.some(match)) &&
         <p className="notice" role="status">{searchError ?? (filter ? "没有匹配的面板。" : "尚未收到指标。")}</p>}
       <div className="run-section-footer"><button type="button" onClick={() => setDialog({ kind: "section" })}><VisualIcon name="plus" />添加分区</button></div>
+    </div></div>
     </div>
     {(notice || alerts.notice) && <div className="workspace-feedback" role="status">{notice || alerts.notice}
       <button onClick={() => { setNotice(""); alerts.clearNotice(); }}>关闭消息</button></div>}
@@ -227,8 +254,11 @@ export function RunCharts({ run, metrics, visuals }: {
       <p>移除「{dialog.section.title}」及其中的面板。可通过撤销恢复布局。</p>
       <button type="button" onClick={() => { edit(withSection(layout, { ...dialog.section, hidden: true })); close(); }}>删除分区</button>
     </div></Modal>}
-    {dialog?.kind === "defaults" && <ChartDefaultsDialog defaults={defaults} onClose={close}
-      onApply={(axis, smoothing) => edit({ ...layout, defaults: { ...defaults, axis, smoothing } })} />}
+    {defaultsOpen && <ChartDefaultsDialog defaults={defaults} onClose={onDefaultsClose}
+      onApply={(axis, smoothing) => {
+        setSmoothing(smoothing);
+        if (axis !== layout.defaults.axis) edit({ ...layout, defaults: { ...layout.defaults, axis } });
+      }} />}
     {dialog?.kind === "settings" && (dialog.panel.visual ? <Modal title="面板设置" onClose={close}>
       <form className="dialog-body" onSubmit={event => {
         event.preventDefault();
@@ -241,7 +271,7 @@ export function RunCharts({ run, metrics, visuals }: {
       </form></Modal> : <SettingsDialog panel={dialog.panel} runs={[run]} metrics={metrics} defaults={defaults}
       onClose={close} onApply={panel => { edit(withPanel(layout, panel)); close(); }} />)}
     {dialog?.kind === "analysis" && <CurveAnalysis panel={dialog.panel} runs={[run]} raw={dialog.raw} onClose={close} />}
-    {dialog?.kind === "full" && <Modal title={panelTitle(dialog.panel)} onClose={close} className="run-full-dialog">
+    {dialog?.kind === "full" && <Modal title={panelTitle(dialog.panel)} onClose={close} className="run-full-dialog" restoreFocus>
       {renderCard(dialog.panel, true)}
     </Modal>}
     {dialog?.kind === "move" && <Modal title="移至分区" onClose={close}><form className="dialog-body" onSubmit={event => {

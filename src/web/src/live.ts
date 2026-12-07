@@ -4,7 +4,7 @@ import type { ProjectKey } from "./api";
 type ProjectChange = { kind: "projects"; projects: ProjectKey[]; deleted: boolean };
 type RunChange = ProjectKey & {
   kind: "run"; id: string; registered: boolean; listChanged: boolean; seriesChanged: boolean;
-  visualsChanged?: boolean; logsChanged?: boolean; axesChanged?: boolean;
+  visualsChanged?: boolean; logsChanged?: boolean; axesChanged?: boolean; deleted?: boolean;
 };
 export type LiveChange = ProjectChange | RunChange;
 type LiveMessage = LiveChange | { kind: "sync" };

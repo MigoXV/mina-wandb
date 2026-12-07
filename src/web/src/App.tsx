@@ -2,7 +2,7 @@ import { AccountViewButton, AccountViews } from "./account-views";
 import { ProjectPermissions, type ProjectAccess } from "./project-access";
 import { embedded } from "./mount";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, ApiError, loadPages, type Page, type Project, type ProjectKey, type Run } from "./api";
+import { api, ApiError, loadPages, type Page, type Project, type ProjectKey, type Run, type RunDetailRecord } from "./api";
 import { AlertDialog } from "./alerts";
 import { useAlerts } from "./alert-state";
 import { panelSearch, useWorkspaceCatalog, visualPanelId, visualSourceId, withReportedGroup, workspacePanels } from "./chart-catalog";
@@ -21,13 +21,15 @@ import { addToReport, makeShare, tryCopy, type ReportDraft } from "./report-data
 import { RunMenu } from "./run-menu";
 import { RunDetail } from "./run-detail";
 import { ProjectPanel } from "./project-panel";
+import { useProjectSmoothing } from "./project-smoothing";
+import { movePanel, orderPanels, usePanelReorder, type PanelOrder } from "./panel-reorder";
 import type { VisualBrowse } from "./run-visual-card";
 import { SectionHeading } from "./section-heading";
 import { moveSection, useSectionReorder } from "./section-reorder";
 import { SectionPage } from "./section-page";
 import { StandaloneCover } from "./standalone-cover";
 import { WorkspaceLink } from "./workspace-link";
-import { freezePanel, newPanelId, usePreference } from "./workspace-state";
+import { freezePanel, newPanelId, orderSectionGroups, usePreference } from "./workspace-state";
 
 type Dialog =
   | { kind: "settings" | "move" | "analysis" | "alert"; panel: VisualPanel; raw: RawSeries[] }
@@ -56,6 +58,9 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
   const [projectError, setProjectError] = useState("");
   const [editingProject, setEditingProject] = useState(false);
   const [runs, setRuns] = useState<Run[]>([]);
+  const [pinnedIds, setPinnedIds] = usePreference<string[]>("pinned-runs" + projectResource, []);
+  const [pinnedRuns, setPinnedRuns] = useState<RunDetailRecord[]>([]);
+  const [deletingRun, setDeletingRun] = useState<string>();
   const [allRunIds, setAllRunIds] = useState<string[]>([]);
   const explicitSelection = url.searchParams.has("run") || url.searchParams.get("selection") === "custom";
   const hiddenIds = url.searchParams.getAll("hiddenRun");
@@ -67,11 +72,12 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
   const [metricSearch, setMetricSearch] = usePreference("metric-search" + projectResource, "", false);
   const [groupOverrides, setGroupOverrides] = usePreference<Record<string, boolean>>("collapsed-groups" + projectResource, {}, false);
   const [searchOverrides, setSearchOverrides] = useState<Map<string, boolean>>(new Map());
-  const [smoothing, setSmoothing] = usePreference("smoothing" + projectResource, 0, false);
+  const [smoothing, setSmoothing] = useProjectSmoothing(scope);
   const [axis, setAxis] = usePreference<ChartSettings["axis"]>("axis" + projectResource, "globalStep", false);
   const [panels, setPanels] = usePreference<VisualPanel[]>("panels" + projectResource, []);
   const [hiddenPanels, setHiddenPanels] = usePreference<string[]>("hidden-panels" + projectResource, []);
   const [storedGroupOrder, setGroupOrder] = usePreference<string[]>("section-order" + projectResource, []);
+  const [panelOrder, setPanelOrder] = usePreference<PanelOrder>("panel-order" + projectResource, {});
   const [visualBrowsing, setVisualBrowsing] = useState(new Map<string, VisualBrowse>());
   const [focusedRuns, setFocusedRuns] = useState(new Map<string, string>());
   const [sampleOffsets, setSampleOffsets] = useState(new Map<string, number>());
@@ -83,6 +89,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
   const justRemoved = useRef<string>(null);
   const metricsScroll = useRef<HTMLDivElement>(null);
   const priorScroll = useRef(0);
+  const priorWindowScroll = useRef(0);
   const priorPanel = useRef<string | null>(null);
   const alerts = useAlerts();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -191,10 +198,53 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
         setSelectionError((err as Error).message);
         return false;
       }
-    }, event => event.kind === "run" ? event.registered && inProject(event, entity, projectKey) :
+    }, event => event.kind === "run" ? (event.registered || event.deleted === true) && inProject(event, entity, projectKey) :
       event.deleted && event.projects.some(item => inProject(item, entity, projectKey)));
     return () => { live.close(); controller.abort(); };
   }, [entity, projectKey, explicitSelection]);
+
+  const pinnedSelection = JSON.stringify(pinnedIds);
+  useEffect(() => {
+    const ids: string[] = JSON.parse(pinnedSelection);
+    if (!ids.length) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const live = watchLive(async () => {
+      const records = await Promise.allSettled(ids.map(id => api<RunDetailRecord>(`/runs/${encodeURIComponent(id)}`, { signal })));
+      if (signal.aborted) return;
+      setPinnedRuns(records.flatMap(result => result.status === "fulfilled" &&
+        inProject(result.value, entity, projectKey) ? [result.value] : []));
+      return records.every(result => result.status === "fulfilled" ||
+        (result.reason instanceof ApiError && result.reason.status === 404));
+    }, event => event.kind === "run" ? ids.includes(event.id) && event.listChanged :
+      event.deleted && event.projects.some(item => inProject(item, entity, projectKey)));
+    return () => { live.close(); controller.abort(); };
+  }, [pinnedSelection, entity, projectKey]);
+
+  async function removeRun(run: Run) {
+    if (deletingRun) return;
+    setDeletingRun(run.id);
+    setError("");
+    try {
+      await api(`/runs/${encodeURIComponent(run.id)}`, { method: "DELETE" });
+      setRuns(previous => previous.filter(item => item.id !== run.id));
+      setAllRunIds(previous => previous.filter(id => id !== run.id));
+      setPinnedIds(previous => previous.filter(id => id !== run.id));
+      const target = new URL(location.href);
+      const selected = target.searchParams.getAll("run");
+      if (selected.includes(run.id)) {
+        target.searchParams.delete("run");
+        target.searchParams.set("selection", "custom");
+        selected.filter(id => id !== run.id).forEach(id => target.searchParams.append("run", id));
+        navigate(localHref(target), { replace: true });
+      }
+      setFeedback(`已删除运行「${run.name}」`);
+    } catch (cause) {
+      setError(`删除运行失败：${(cause as Error).message}`);
+    } finally {
+      setDeletingRun(undefined);
+    }
+  }
 
   function toggle(id: string) {
     const target = new URL(workspaceUrl, location.origin);
@@ -223,20 +273,38 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     else members.push(panel);
     sections.set(panel.group, members);
   }
-  const initialGroup = sections.has("train") ? "train" : sections.keys().next().value;
-  const groupOrder = [...new Set([...storedGroupOrder, "train", "val", ...sections.keys()])];
+  const initialGroup = sections.has("train") ? "train" : orderSectionGroups([], [...sections.keys()])[0];
+  const groupOrder = orderSectionGroups(storedGroupOrder, ["train", "val", ...sections.keys()]);
   const filter = metricSearch.trim();
   const { match, error: searchError } = panelSearch(filter);
+  function change(panel: VisualPanel) {
+    setPanels(previous => {
+      const i = previous.findIndex(item => item.id === panel.id);
+      return i === -1 ? [...previous, panel] : previous.map(item => item.id === panel.id ? panel : item);
+    });
+  }
   const visibleGroups = groupOrder.flatMap(group => {
-    const members = sections.get(group)?.filter(match);
+    const members = orderPanels(sections.get(group) ?? [], panelOrder[group]).filter(match);
     return members?.length ? [{ group, panels: members }] : [];
+  });
+  const panelReorder = usePanelReorder((id, target) => {
+    const source = allPanels.get(id);
+    const destination = sections.get(target.group);
+    if (!source || !destination) return;
+    const sourceIds = (sections.get(source.group) ?? []).map(panel => panel.id);
+    setPanelOrder(previous => movePanel(previous, source, target, sourceIds, destination.map(panel => panel.id)));
+    if (source.group !== target.group) {
+      change({ ...source, group: target.group, moved: true });
+      if (filter) setSearchOverrides(previous => new Map(previous).set(target.group, true));
+      else setGroupOverrides(previous => ({ ...previous, [target.group]: true }));
+    }
   });
   const reorder = useSectionReorder(visibleGroups.map(({ group }) => group),
     (from, to) => setGroupOrder(moveSection(groupOrder, from, to)));
   const ordered = visibleGroups.flatMap(group => group.panels);
   const position = ordered.findIndex(panel => panel.id === full);
   const current = ordered[position];
-  const defaults: ChartSettings = { ...defaultSettings, axis, smoothing };
+  const defaults: ChartSettings = { ...defaultSettings, axis, ...smoothing };
   function sourcesFor(panel: VisualPanel) {
     return panel.visual ? [...(visuals.get(visualPanelId(panel.visual, panel.metric))?.values() ?? [])] : [];
   }
@@ -248,16 +316,11 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     return selectedRuns.filter(run => ids.has(run.id));
   }
   const close = () => setModal(undefined);
-  function change(panel: VisualPanel) {
-    setPanels(previous => {
-      const i = previous.findIndex(item => item.id === panel.id);
-      return i === -1 ? [...previous, panel] : previous.map(item => item.id === panel.id ? panel : item);
-    });
-  }
   const closeFull = useCallback(() => {
     setFull(undefined);
     window.requestAnimationFrame(() => {
       if (metricsScroll.current) metricsScroll.current.scrollTop = priorScroll.current;
+      window.scrollTo({ top: priorWindowScroll.current });
       const panel = priorPanel.current && document.querySelector<HTMLButtonElement>(
         `[data-panel-id="${CSS.escape(priorPanel.current)}"] button[title="全屏查看"]`,
       );
@@ -307,9 +370,10 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     const panelSelection = panelRuns(runsFor(panel), panel.options.maxRuns);
     if (kind === "fullscreen") {
       priorScroll.current = metricsScroll.current?.scrollTop ?? 0;
+      priorWindowScroll.current = window.scrollY;
       priorPanel.current = panel.id;
       setFull(panel.id);
-      window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".fullscreen-toolbar button")?.focus());
+      window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".fullscreen-close")?.focus({ preventScroll: true }));
     } else if (kind === "copy") {
       change({ ...panel, id: newPanelId(), options: { ...panel.options, title: panelTitle(panel).slice(0, 150) + " · 副本" } });
       setGroupOverrides(previous => ({...previous, [panel.group]: true}));
@@ -347,6 +411,16 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     onAction: action, onError: setError,
   };
 
+  const runById = new Map([...pinnedRuns, ...runs].map(run => [run.id, run]));
+  const normalizedRunSearch = runSearch.trim();
+  const foldedRunSearch = normalizedRunSearch.toLowerCase();
+  const pinnedRows = pinnedIds.flatMap(id => {
+    const run = runById.get(id);
+    return run && (run.name.toLowerCase().includes(foldedRunSearch) ||
+      id.includes(normalizedRunSearch)) ? [run] : [];
+  });
+  const sidebarRuns = [...pinnedRows, ...runs.filter(run => !pinnedIds.includes(run.id))];
+  const canDeleteRun = permissions.can_delete && !embedded;
   const runList = (
     <>
       <div className="run-toolbar">
@@ -365,8 +439,9 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
       </div>
       <div className="run-scroll" role="region" aria-label="运行条目" tabIndex={0}>
         <div className="run-list">
-          {runs.map(run => {
+          {sidebarRuns.map(run => {
             const visible = selectedIds.includes(run.id);
+            const pinned = pinnedIds.includes(run.id);
             const href = runHref(run.id, workspaceUrl);
             return <div className="run-row" key={run.id}>
               <button className="icon-button run-visibility" type="button" aria-pressed={visible}
@@ -383,6 +458,18 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
                 <span className="run-dot" aria-hidden="true" style={{ color: runColor(run.id) }} />
                 <span className="run-label">{run.name}</span>
               </WorkspaceLink>
+              <div className="run-row-actions">
+                {canDeleteRun && <RunMenu label={`运行操作：${run.name}`}>
+                  <button type="button" disabled={deletingRun !== undefined} onClick={() => void removeRun(run)}>
+                    {deletingRun === run.id ? "正在删除…" : "删除"}
+                  </button>
+                </RunMenu>}
+                <button type="button" className="icon-button run-pin" aria-pressed={pinned}
+                  aria-label={`固定运行：${run.name}`} title={pinned ? "取消固定" : "固定到顶部"}
+                  onClick={() => setPinnedIds(ids => pinned ? ids.filter(id => id !== run.id) : [...ids, run.id])}>
+                  <VisualIcon name="pin" />
+                </button>
+              </div>
             </div>;
           })}
         </div>
@@ -412,7 +499,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
         <h1><WorkspaceMark />Mina W&amp;B</h1>
         {workspaceControl}
       </header></div>}
-      <div className="workspace" data-workspace="project">
+      <div className="workspace" data-workspace="project" data-panel-scope="" {...panelReorder.scope}>
         <aside className="desktop-runs" aria-label="运行列表">{runList}</aside>
         <main className="metrics-workspace">
           {current ? <div className="toolbar fullscreen-toolbar">
@@ -420,6 +507,8 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
             <div>
               <button type="button" disabled={position <= 0} onClick={() => setFull(ordered[position - 1].id)}>上一张</button>
               <button type="button" disabled={position >= ordered.length - 1} onClick={() => setFull(ordered[position + 1].id)}>下一张</button>
+              <button type="button" className="icon-button fullscreen-close" aria-label="关闭全屏" title="关闭全屏"
+                onClick={closeFull}><VisualIcon name="close" size={20} /></button>
             </div>
           </div> : <div className="toolbar project-toolbar">
             <div className="project-context">{projectDirectory}{projectIdentity}{mobileRuns}</div>
@@ -431,9 +520,10 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
                 setSearchOverrides(new Map());
               }} />
             </label>
+            <button type="button" className="icon-button" aria-label="图表设置" title="图表设置"
+              onClick={() => setModal({ kind: "defaults" })}><VisualIcon name="settings" /></button>
             <RunMenu label="工作台操作">
               {editProject}
-              <button type="button" onClick={() => setModal({ kind: "defaults" })}>图表设置</button>
               {reportActions}
               {embedded && workspaceControl}
             </RunMenu>
@@ -454,14 +544,18 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
                 const open = filter ? searchOverrides.get(group) ?? true : groupOverrides[group] ?? group === initialGroup;
                 return <SectionPage key={group} title={group} panels={panels} query={filter} expanded={open}>{(visible, controls, columns) =>
                   <section className="run-chart-section" aria-label={group} data-section-id={group}
-                    data-drop-edge={reorder.drop?.id === group ? reorder.drop.edge : undefined}>
+                    data-drop-edge={reorder.drop?.id === group ? reorder.drop.edge : undefined}
+                    data-panel-drop-group={panelReorder.drop?.group === group && !panelReorder.drop.id || undefined}>
                     <SectionHeading title={group} count={panels.length} expanded={open}
                       grip={reorder.grip(group)} controls={controls} onToggle={() => {
                         if (filter) setSearchOverrides(current => new Map(current).set(group, !open));
                         else setGroupOverrides(current => ({...current, [group]: !open}));
                       }} />
-                    {open && <div className="chart-grid section-panel-grid panel-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>{visible.map(panel =>
-                      <ProjectPanel key={panel.id} panel={panel} runs={runsFor(panel)} sources={sourcesFor(panel)} {...panelProps} />)}</div>}
+                    {open && <div className="chart-grid section-panel-grid panel-grid" data-panel-columns={columns}
+                      style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>{visible.map(panel =>
+                      <ProjectPanel key={panel.id} panel={panel} runs={runsFor(panel)} sources={sourcesFor(panel)} {...panelProps}
+                        grip={panelReorder.grip(panel.id, group, visible.map(item => item.id))}
+                        dropEdge={panelReorder.drop?.id === panel.id ? (panelReorder.drop.after ? "after" : "before") : undefined} />)}</div>}
                   </section>
                 }</SectionPage>;
               })}

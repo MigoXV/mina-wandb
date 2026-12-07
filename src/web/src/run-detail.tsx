@@ -70,6 +70,7 @@ export function RunDetail({ id, tab, workspaceHref, origin, workspaceControl, pr
   const [error, setError] = useState("");
   const [link, setLink] = useState("");
   const [copied, setCopied] = useState(false);
+  const [chartSettingsOpen, setChartSettingsOpen] = useState(false);
   const entity = projectScope?.entity;
   const project = projectScope?.project;
 
@@ -137,7 +138,11 @@ export function RunDetail({ id, tab, workspaceHref, origin, workspaceControl, pr
     <span className="run-dot" aria-hidden="true" style={{ color: runColor(id) }} />
     <h2 title={run?.name}>{run?.name ?? id}</h2>
     {run && <span className="status-chip" data-state={run.state}>{stateLabels[run.state]}</span>}
-    <div className="run-title-actions"><RunMenu label="运行操作">{actions}</RunMenu></div>
+    <div className="run-title-actions">
+      {run && <button type="button" className="icon-button" aria-label="图表设置" title="图表设置"
+        onClick={() => setChartSettingsOpen(true)}><VisualIcon name="settings" /></button>}
+      <RunMenu label="运行操作">{actions}</RunMenu>
+    </div>
   </div>;
   return <>
     {!embedded && <header className="workspace-header"><h1><WorkspaceMark />Mina W&amp;B</h1>{workspaceControl}</header>}
@@ -153,7 +158,8 @@ export function RunDetail({ id, tab, workspaceHref, origin, workspaceControl, pr
         {run && tab === "overview" && <RunOverview run={run} />}
         {run && tab === "model" && <RunModels run={run.id} visuals={data.visuals} />}
         {run && tab === "logs" && <RunLogs id={run.id} />}
-        {run && <div hidden={tab !== "charts"}><RunCharts run={run} metrics={data.metrics} visuals={data.visuals} /></div>}
+        {run && <RunCharts run={run} metrics={data.metrics} visuals={data.visuals} visible={tab === "charts"}
+          defaultsOpen={chartSettingsOpen} onDefaultsClose={() => setChartSettingsOpen(false)} />}
       </div>
     </main>
     {link && <ShareLink url={link} onClose={() => setLink("")} />}

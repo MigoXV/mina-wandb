@@ -42,7 +42,7 @@ class Store:
                                                    for entity, project in projects], "deleted": deleted})
 
     def notify_run_changed(self, run, *, registered=False, list_changed=False, series_changed=False,
-                     visuals_changed=False, logs_changed=False, axes_changed=False):
+                     visuals_changed=False, logs_changed=False, axes_changed=False, deleted=False):
         if self.publish is not None:
             event = {"id": run["id"], "entity": run["entity"], "project": run["project"],
                      "registered": registered, "listChanged": list_changed, "seriesChanged": series_changed}
@@ -52,6 +52,8 @@ class Store:
                 event["logsChanged"] = True
             if axes_changed:
                 event["axesChanged"] = True
+            if deleted:
+                event["deleted"] = True
             self.publish("run", event)
 
     def register(self, run_id, entity, project, name):
@@ -227,6 +229,17 @@ class Store:
                 db.execute(delete(runs).where(*run_key))
                 db.execute(delete(projects).where(projects.c.entity == entity, projects.c.project == project))
         self._projects_changed(project_keys, deleted=True)
+
+    def delete_run(self, run_id):
+        with self.connection(immediate=True) as db:
+            run = self._run_row(db, run_id)
+            if run is None:
+                raise NotFound("运行不存在")
+            for table in (history, points):
+                db.execute(delete(table).where(table.c.run_id == run_id))
+            db.execute(delete(runs).where(runs.c.id == run_id))
+        self._projects_changed([(run["entity"], run["project"])])
+        self.notify_run_changed(run, list_changed=True, deleted=True)
 
     def activate(self, run_id, name, config=None):
         with self.connection(immediate=True) as db:

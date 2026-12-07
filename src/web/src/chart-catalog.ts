@@ -38,7 +38,11 @@ export function isMediaSection(group: string) {
 }
 
 export function withReportedGroup(panel: VisualPanel, name: string, group: string, prefix = "") {
-  if (panel.visual && !panel.moved && panel.group === prefix + panelGroup(name) && panel.group !== group) {
+  if (panel.moved) return panel;
+  if (/^system\/disk\.$/i.test(panel.group.slice(prefix.length)) && panel.group.startsWith(prefix) && panelGroup(name) === "System") {
+    return { ...panel, group: prefix + "System" };
+  }
+  if (panel.visual && panel.group === prefix + panelGroup(name) && panel.group !== group) {
     return { ...panel, group };
   }
   return panel;

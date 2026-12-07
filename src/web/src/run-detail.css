@@ -8,7 +8,7 @@ body:has(> #root > .run-detail) { overflow: visible; }
 }
 .run-detail-title .status-chip { background: transparent; color: var(--text-secondary); }
 .run-detail-title .run-back { flex: none; inline-size: 40px; min-block-size: 40px; }
-.run-title-actions { margin-inline-start: auto; }
+.run-title-actions { margin-inline-start: auto; display: flex; align-items: center; gap: 2px; }
 .run-detail-content[data-tab="charts"] { --run-gutter: 16px; padding: 0; }
 .run-detail-content[data-tab="charts"]:focus-visible { outline-offset: -2px; }
 .run-models > section { padding-block: 16px; min-inline-size: 0; }
@@ -78,6 +78,7 @@ body:has(> #root > .run-detail) { overflow: visible; }
 .run-action-menu a:hover { background: var(--hover); }
 .run-action-menu a:focus-visible { outline-offset: -2px; }
 .run-full-dialog.workspace-dialog { width: min(1120px, calc(100vw - 32px)); }
+.run-full-dialog > header { position: sticky; top: 0; z-index: 2; background: var(--surface); }
 .run-full-dialog .chart-shell { padding: 12px; }
 @container (max-width: 640px) {
   .run-chart-toolbar .search-control { flex: 1 1 128px; }
@@ -243,6 +244,39 @@ body:has(> #root > .run-detail) { overflow: visible; }
   display: flex; align-items: center; flex: none; justify-content: space-between;
   gap: 8px; min-block-size: 32px; text-align: start;
 }
+.panel-grid :is(.run-visual-card, .native-metric-panel) > .panel-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+.panel-heading > h3 { width: 100%; margin: 0; text-align: center; font-weight: 500; }
+.panel-control-row, .panel-heading-actions { display: flex; align-items: center; min-width: 0; }
+.panel-control-row { justify-content: space-between; min-height: 32px; }
+.panel-heading-actions { justify-content: flex-end; gap: 4px; }
+.panel-control-row .visual-run-pages { min-width: 0; }
+.panel-grip { touch-action: none; cursor: grab; }
+.panel-grip:active { cursor: grabbing; }
+@media (hover: hover) and (pointer: fine) {
+  [data-panel-card]:not(:hover, :has(:focus-visible, :popover-open, .panel-grip:active)) .panel-control-row {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+[data-panel-drop] { position: relative; }
+[data-panel-drop]::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--accent-strong);
+  inset: 0 auto 0 -5px;
+  inline-size: 2px;
+}
+[data-panel-drop="after"]::after { inset: 0 -5px 0 auto; }
+[data-panel-columns="1"] > [data-panel-drop]::after { inset: -5px 0 auto; inline-size: auto; block-size: 2px; }
+[data-panel-columns="1"] > [data-panel-drop="after"]::after { inset: auto 0 -5px; }
+[data-panel-drop-group] > .run-section-heading { background: var(--selected); }
 .panel-grid .run-visual-card h3, .panel-grid .visual-run-name a {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }

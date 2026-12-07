@@ -68,3 +68,24 @@ def test_concurrent_stream_writes_commit_one_value_per_offset(tmp_path):
         assert [status for status, _ in results] == [200, 409]
         page = server.get("/mina/api/v1/runs/shared/series", params={"metric": "loss"}).json()
         assert [(point["offset"], point["value"]) for point in page["items"]] == [(0, results[0][1])]
+
+
+def test_delete_run_requires_admin_and_preserves_its_project(tmp_path):
+    app = create_app(tmp_path / "delete.sqlite3", "s" * 32, "a" * 32, dist=None)
+    admin = {"Authorization": "Bearer " + "a" * 32}
+    route = "/mina/api/v1/runs/delete-me"
+    with TestClient(app) as server:
+        registration = {"id": "delete-me", "project": "speech"}
+        response = server.post("/mina/api/v1/runs", headers=admin, json=registration)
+        writer = {"Authorization": "Bearer " + response.json()["api_key"]}
+        stream = "/files/mina/speech/delete-me/file_stream"
+        chunk = {"files": {"wandb-history.jsonl": {"offset": 0, "content": ['{"train_loss":0.5}']}}}
+        assert server.post(stream, headers=writer, json=chunk).status_code == 200
+        assert server.delete(route, headers=writer).status_code == 401
+        assert server.delete(route, headers=admin).status_code == 204
+        assert server.get(route).status_code == 404
+        assert server.delete(route, headers=admin).status_code == 404
+        assert server.get("/mina/api/v1/projects/mina/speech").json()["run_count"] == 0
+        assert server.post("/mina/api/v1/runs", headers=admin, json=registration).status_code == 200
+        assert server.get(route + "/metrics").json() == {"items": []}
+        assert server.post(stream, headers=writer, json=chunk).status_code == 200

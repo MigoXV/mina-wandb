@@ -1,10 +1,10 @@
 import type { MetricSeries } from "../metric-series";
 import { parseExpression } from "./expression";
 import type { VisualKind } from "../run-visual-data";
+import { smoothingSettings, type Smoothing } from "./smoothing";
 
-export type ChartSettings = {
+export type ChartSettings = Smoothing & {
   axis: "globalStep" | "timestamp";
-  smoothing: number;
   raw: boolean;
   logarithmic: boolean;
   xMin?: number;
@@ -44,3 +44,10 @@ export function panelTitle(panel: VisualPanel) {
 export const defaultSettings: ChartSettings = {
   axis: "globalStep", smoothing: 0, raw: true, logarithmic: false, legend: "top",
 };
+
+export function resolveChartSettings(defaults: ChartSettings, options: PanelOptions): ChartSettings {
+  const smoothing = options.smoothing === undefined
+    ? smoothingSettings(defaults.smoothing, defaults.smoothingMethod)
+    : smoothingSettings(options.smoothing, options.smoothingMethod);
+  return { ...defaults, ...options, ...smoothing };
+}

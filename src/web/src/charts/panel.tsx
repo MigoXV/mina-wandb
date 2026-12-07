@@ -1,4 +1,4 @@
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import {
   CartesianGrid,
   Line,
@@ -11,6 +11,7 @@ import {
 import { metricChart } from "../metric-series";
 import { embedded } from "../mount";
 import { runColor } from "./colors";
+import { PanelHeading, type PanelGrip } from "./heading";
 import { panelTitle, type ChartSettings, type Metric, type VisualPanel } from "./model";
 
 const metricValue = (value: number) =>
@@ -28,6 +29,7 @@ export function MetricPanel({
   settings,
   syncId,
   actions,
+  grip,
   fullscreen = false,
 }: {
   panel: VisualPanel;
@@ -35,9 +37,12 @@ export function MetricPanel({
   settings: ChartSettings;
   syncId?: string;
   actions?: ReactNode;
+  grip?: PanelGrip;
   fullscreen?: boolean;
 }) {
   const title = panelTitle(panel);
+  const [hoveredSeries, setHoveredSeries] = useState<string>();
+  const [focusedSeries, setFocusedSeries] = useState<string>();
   const projected = useMemo(() => {
     const series = metric?.series || [];
     const nonPositive = settings.logarithmic
@@ -61,11 +66,17 @@ export function MetricPanel({
             })),
           }))
         : series,
-      { axis: settings.axis, smoothing: settings.smoothing },
+      { axis: settings.axis, smoothing: settings.smoothing, smoothingMethod: settings.smoothingMethod },
     );
     return { ...chart, nonPositive };
-  }, [metric, settings.axis, settings.smoothing, settings.logarithmic]);
+  }, [metric, settings.axis, settings.smoothing, settings.smoothingMethod, settings.logarithmic]);
   const seriesOwners = new Map(metric?.series.map(series => [series.id, series.runId]));
+  const availableSeries = new Set(projected.lines.map(line => line.series.id));
+  // Recharts orders integer SVG layers. A stable layer per series restores the original overlap on leave.
+  const seriesLayers = new Map([...availableSeries].map((id, index) => [id, index + 2]));
+  const highlightLayer = seriesLayers.size + 2;
+  const highlighted = settings.legend && settings.legend !== "none"
+    ? [hoveredSeries, focusedSeries].find(id => id !== undefined && availableSeries.has(id)) : undefined;
   const axisTitle = settings.xLabel ?? (embedded ? "" : projected.axisLabel);
   const xLabel = (value: number) =>
     settings.axis === "timestamp"
@@ -81,17 +92,20 @@ export function MetricPanel({
       className={`native-metric-panel${fullscreen ? " is-fullscreen" : ""}`}
       data-panel-id={panel.id}
     >
-      <header>
-        <h3 title={title}>{title}</h3>
-        {actions}
-      </header>
+      <PanelHeading title={title} grip={grip} actions={actions} />
       {projected.rows.length ? (
         <div className={`chart-content legend-${settings.legend ?? "none"}`}>
         {settings.legend && settings.legend !== "none" && (
-          <ul className="chart-legend" aria-label="图例">
-            {metric?.series.filter(series => series.points.some(point => point.value !== null)).map(series => {
-              return <li key={series.id}><svg viewBox="0 0 18 8" width="18" height="8" aria-hidden="true"><path d="M0 4h18" stroke={runColor(series.runId)} strokeWidth="2" /></svg>{series.label}</li>;
-            })}
+          <ul className="chart-legend" aria-label="图例" onPointerLeave={() => setHoveredSeries(undefined)}>
+            {metric?.series.filter(series => availableSeries.has(series.id)).map(series => (
+              <li key={series.id} tabIndex={0} data-series-highlighted={highlighted === series.id || undefined}
+                onPointerEnter={event => { if (event.pointerType !== "touch") setHoveredSeries(series.id); }}
+                onPointerLeave={() => setHoveredSeries(undefined)}
+                onFocus={() => setFocusedSeries(series.id)} onBlur={() => setFocusedSeries(undefined)}>
+                <svg viewBox="0 0 18 8" width="18" height="8" aria-hidden="true"><path d="M0 4h18" stroke={runColor(series.runId)} strokeWidth="2" /></svg>
+                {series.label}
+              </li>
+            ))}
           </ul>
         )}
         <div
@@ -163,6 +177,8 @@ export function MetricPanel({
               />
               {projected.lines.map((line) => {
                 const stroke = runColor(seriesOwners.get(line.series.id) ?? line.series.id);
+                const emphasized = line.series.id === highlighted;
+                const opacity = highlighted === undefined || emphasized ? 1 : 0.25;
                 return (
                   <Fragment key={line.key}>
                     {!!settings.smoothing && settings.raw && (
@@ -171,7 +187,8 @@ export function MetricPanel({
                         dataKey={`${line.key}_raw`}
                         type="linear"
                         stroke={stroke}
-                        strokeOpacity={0.25}
+                        strokeOpacity={opacity * 0.25}
+                        zIndex={emphasized ? highlightLayer : 1}
                         strokeWidth={1}
                         dot={false}
                         connectNulls
@@ -183,9 +200,11 @@ export function MetricPanel({
                       dataKey={line.key}
                       type="linear"
                       stroke={stroke}
+                      strokeOpacity={opacity}
+                      zIndex={emphasized ? highlightLayer + 1 : seriesLayers.get(line.series.id)}
                       strokeWidth={1.5}
-                      dot={line.count === 1 ? { r: 2.5 } : false}
-                      activeDot={{ r: 3 }}
+                      dot={line.count === 1 ? { r: 2.5, opacity } : false}
+                      activeDot={{ r: 3, opacity }}
                       connectNulls
                       isAnimationActive={false}
                     />

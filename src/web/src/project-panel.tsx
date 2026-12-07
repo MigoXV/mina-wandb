@@ -2,6 +2,7 @@ import type { Run } from "./api";
 import { visualSourceId, type VisualSource } from "./chart-catalog";
 import { ChartCard, type PanelAction } from "./charts/card";
 import type { RawSeries } from "./charts/data";
+import type { PanelGrip } from "./charts/heading";
 import { VisualIcon } from "./charts/icon";
 import { panelTitle, type ChartSettings, type VisualPanel } from "./charts/model";
 import { runHref } from "./navigation";
@@ -10,20 +11,21 @@ import { RunVisualSample, VisualSourceAction, type VisualBrowse } from "./run-vi
 import { VisualComparison } from "./visual-comparison";
 
 export function ProjectPanel({ panel, runs, sources, defaults, fullscreen, workspaceHref, origin, browsing,
-  onBrowse, onSample, onAction, onError, focusedRuns, onFocusRun }: {
+  onBrowse, onSample, onAction, onError, focusedRuns, onFocusRun, grip, dropEdge }: {
   panel: VisualPanel; runs: Run[]; sources: VisualSource[]; defaults: ChartSettings; fullscreen?: boolean;
   workspaceHref: string; origin: string; browsing: Map<string, VisualBrowse>;
   onBrowse: (source: string, browse: VisualBrowse) => void;
   onSample: (source: string, offset?: number) => void;
   onAction: (kind: PanelAction, panel: VisualPanel, raw: RawSeries[]) => void; onError: (error: string) => void;
   focusedRuns: Map<string, string>; onFocusRun: (panel: string, run: string) => void;
+  grip?: PanelGrip; dropEdge?: "before" | "after";
 }) {
   if (!panel.visual) return <ChartCard panel={panel} runs={runs} defaults={defaults}
-    onAction={onAction} onError={onError} fullscreen={fullscreen} />;
+    onAction={onAction} onError={onError} fullscreen={fullscreen} grip={grip} dropEdge={dropEdge} />;
   const kind = panel.visual;
   const title = panelTitle(panel);
   const act = (action: PanelAction) => onAction(action, panel, []);
-  return <VisualComparison panelId={panel.id} title={title} fullscreen={fullscreen} kind={kind}
+  return <VisualComparison panelId={panel.id} title={title} fullscreen={fullscreen} kind={kind} grip={grip} dropEdge={dropEdge}
     selectedRun={focusedRuns.get(panel.id)} onSelectRun={run => onFocusRun(panel.id, run)}
     items={sources.map(source => {
       const sourceId = visualSourceId(panel.id, source);

@@ -2,6 +2,7 @@ import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useE
 import { api, ApiError } from "./api";
 import { isMediaKind } from "./chart-catalog";
 import { VisualIcon } from "./charts/icon";
+import { PanelHeading, type PanelGrip } from "./charts/heading";
 import { downloadFile, quoteCsv } from "./charts/export";
 import { Modal } from "./dialogs";
 import { watchLive } from "./live";
@@ -597,10 +598,11 @@ export function RunVisualSample({ run, runLabel, name, kind, title, definition, 
   </div>;
 }
 
-export function RunVisualCard(props: VisualSampleProps) {
+export function RunVisualCard(props: VisualSampleProps & { panelId?: string; grip?: PanelGrip; dropEdge?: "before" | "after" }) {
   return <VisualSourceScope><article className={"run-visual-card" + (isMediaKind(props.kind) ? " media-panel" : "") +
-    (props.kind === "image" ? " image-panel" : "")} data-panel-id={props.name}>
-    <header><h3 title={props.title}>{props.title}</h3>{props.actions}</header>
+    (props.kind === "image" ? " image-panel" : "")} data-panel-id={props.panelId ?? props.name}
+    data-panel-card={props.grip ? props.panelId : undefined} data-panel-drop={props.dropEdge}>
+    <PanelHeading title={props.title} grip={props.grip} actions={props.actions} />
     <RunVisualSample {...props} runControls />
   </article></VisualSourceScope>;
 }
