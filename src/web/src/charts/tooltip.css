@@ -2,7 +2,8 @@
 .recharts-default-tooltip,
 .bk-Tooltip,
 #vg-tooltip-element {
-  background: var(--surface) !important;
+  background: var(--bg-primary) !important;
+  background: color-mix(in srgb, var(--bg-primary) 84%, transparent) !important;
   color: var(--text-primary) !important;
   border: 1px solid var(--border-strong) !important;
   border-radius: var(--av-radius-sm) !important;
@@ -20,18 +21,26 @@
   .recharts-default-tooltip,
   .bk-Tooltip,
   #vg-tooltip-element {
-    background: color-mix(in srgb, var(--surface) 84%, transparent) !important;
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
   }
 }
 
-.native-chart-tooltip > div { display: flex; justify-content: space-between; gap: 4px 12px; }
-.native-chart-tooltip > div + div { margin-block-start: 2px; }
 .native-chart-tooltip > strong { display: block; margin-block-end: 4px; font-weight: 600; }
-.native-chart-tooltip > div > b { flex: none; font-variant-numeric: tabular-nums; }
-.native-chart-tooltip .tooltip-run-label { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
-.native-chart-tooltip .run-dot { flex: none; width: 6px; height: 6px; }
+.native-chart-tooltip .tooltip-run-list {
+  display: grid; grid-template-columns: repeat(5, max-content) minmax(0, 1fr); row-gap: 2px;
+}
+.native-chart-tooltip .tooltip-run-row {
+  display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: baseline;
+}
+.native-chart-tooltip .tooltip-run-name { margin-inline-start: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.native-chart-tooltip :is(.tooltip-value, .tooltip-raw-value) {
+  display: grid; grid-template-columns: subgrid; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.native-chart-tooltip .tooltip-value { grid-column: 1 / span 2; }
+.native-chart-tooltip .tooltip-raw-value { grid-column: 3 / span 3; color: var(--text-secondary); }
+.native-chart-tooltip .tooltip-raw-value:not(:empty) { margin-inline-start: 6px; }
+.native-chart-tooltip .tooltip-integer { text-align: end; }
 .native-chart-tooltip > p { margin: 0 0 3px; color: var(--text-secondary); }
 .recharts-default-tooltip :is(.recharts-tooltip-label, .recharts-tooltip-item),
 #vg-tooltip-element :is(.key, .value) { color: var(--text-primary) !important; }

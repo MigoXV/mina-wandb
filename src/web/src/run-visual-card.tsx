@@ -7,6 +7,7 @@ import { downloadFile, quoteCsv } from "./charts/export";
 import { Modal } from "./dialogs";
 import { watchLive } from "./live";
 import { embedded } from "./mount";
+import { PanelLoading } from "./panel-loading";
 import { asObject, assetHref, knownTableChart, number, readTable, type TableData, type VisualDefinition, type VisualKind, type VisualPage, type VisualSample } from "./run-visual-data";
 import { Histogram, TableChart } from "./run-visual-plots";
 import { LocalTableChart } from "./run-local-chart";
@@ -244,7 +245,7 @@ function SampleTable({ source, tools }: { source: TableSource; tools?: boolean }
     { ...source.context, version: source.context.version + retry }, source.name, source.offset, index, false);
   if (!table) return error ? <div role="alert"><p>{error}</p>
     {!frozen && <button type="button" onClick={() => retryRead(n => n + 1)}>重试</button>}</div>
-    : <p className="notice" role="status">正在读取表格…</p>;
+    : <PanelLoading label="正在读取表格" />;
   const count = total ?? table.data.length;
   const last = Math.max(0, Math.ceil(count / tablePageSize) - 1);
   const current = Math.min(index, last);
@@ -304,7 +305,7 @@ function SampleTable({ source, tools }: { source: TableSource; tools?: boolean }
     <div className="run-table-scroll" role="region" aria-label="表格数据" tabIndex={0}>
       {error ? <div role="alert"><p>{error}</p>
         <button type="button" onClick={() => retryRead(n => n + 1)}>重试</button></div>
-        : pending ? <p className="notice" role="status">正在读取表格…</p>
+        : pending ? <PanelLoading label="正在读取表格" />
         : <table className="run-value-table"><thead><tr>
           {columns.map(({ name, i }) => <th scope="col" key={i}>{name}</th>)}
         </tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>
@@ -401,7 +402,7 @@ function ChartTableSample({ source, definition, template }: {
   useEffect(() => hasTable ? register?.(sourceInfo) : undefined, [hasTable, register, sourceInfo]);
   const plot = useMemo(() => comparing && table ? tableComparisonPlot(table, definition) : undefined,
     [comparing, table, definition]);
-  if (!table) return <p className="notice" role="status">{error ?? "正在读取表格…"}</p>;
+  if (!table) return error ? <p className="notice" role="status">{error}</p> : <PanelLoading label="正在读取表格" />;
   const preview = template ? <LocalTableChart template={template} table={table} /> : <TableChart table={table} definition={definition} />;
   return comparing ? <><VisualPlotContribution run={run} plot={plot} step={step} />{!plot && preview}</> : preview;
 }
@@ -482,7 +483,7 @@ function UploadedChartSample({ kind, entries, context, step }: {
   const raw = <AdvancedPreviews kind={kind} entries={entries} context={context} />;
   if (!comparing) return raw;
   if (typeof asset === "string" && (!payload || parsed?.payload !== payload)) {
-    return <p className="notice" role="status">正在读取曲线…</p>;
+    return <PanelLoading label="正在读取曲线" />;
   }
   const plot = parsed?.payload === payload ? parsed?.plot : undefined;
   const download = entry && sourcePath(entry, context);
@@ -496,7 +497,7 @@ function AdvancedPreviews({ entries, kind, context }: {
   return <>{entries.length ? entries.map((entry, index) => {
     const href = sourcePath(entry, context);
     if (!href) return <p className="notice" key={index}>尚未收到可视化载荷。</p>;
-    return <div className="run-advanced-sample" key={index}><Suspense fallback={<p className="notice" role="status">正在加载查看器…</p>}>
+    return <div className="run-advanced-sample" key={index}><Suspense fallback={<PanelLoading label="正在加载查看器" />}>
       <AdvancedVisual kind={kind} href={href} path={String(entry.path ?? entry.artifact_path ?? "")}
         modelDetail={context.modelDetail} graphRevision={context.modelDetail ? context.version : undefined} />
       <a href={href} download>下载可视化原始数据</a>
@@ -589,9 +590,9 @@ export function RunVisualSample({ run, runLabel, name, kind, title, definition, 
           step={sample.step} context={{ run, runLabel, version, runControls, fullscreen, modelDetail }} />
       </div>
       <SampleSteps page={page} sample={sample} browsing={selection} browse={browse} />
-    </> : !error && (!embedded && page && kind === "image"
+    </> : !error && (!page ? <PanelLoading label="正在读取样本" /> : !embedded && kind === "image"
       ? <p className="run-image-empty" role="status">本次运行未上报图像</p>
-      : <p className="notice" role="status">{page ? "尚未收到样本。" : "正在读取样本…"}</p>)}
+      : <p className="notice" role="status">尚未收到样本。</p>)}
     {!sample && !!older.length && <div className="visual-steps">
       <button type="button" className="visual-step-latest" onClick={() => browse({ older: [] })}>回到最新</button>
     </div>}

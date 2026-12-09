@@ -6,6 +6,7 @@ from mina_wandb.api.common.dependencies import StoreDep
 from mina_wandb.schemas.common import ProjectKey
 from mina_wandb.schemas.projects import (
     ProjectCreate, ProjectDeletion, ProjectEdit, ProjectInfo, ProjectPage, ProjectSort, ProjectSummary, SortDirection,
+    WorkspaceCatalogRequest, WorkspaceSeriesRequest,
 )
 from mina_wandb.workspace.projects import list_projects
 
@@ -48,6 +49,16 @@ def project_info(entity: ProjectKey, project: ProjectKey, store: StoreDep):
     if record is None:
         raise HTTPException(404, "Project 不存在")
     return record
+
+@router.post("/{entity}/{project}/workspace-catalog")
+def workspace_catalog(entity: ProjectKey, project: ProjectKey, body: WorkspaceCatalogRequest, store: StoreDep):
+    return {"items": store.workspace_catalog(entity, project, list(dict.fromkeys(body.runs)))}
+
+
+@router.post("/{entity}/{project}/workspace-series")
+def workspace_series(entity: ProjectKey, project: ProjectKey, body: WorkspaceSeriesRequest, store: StoreDep):
+    queries = [(item.run_id, item.metric, item.cursor) for item in body.series]
+    return {"items": store.workspace_series(entity, project, queries)}
 
 @router.put("/{entity}/{project}", response_model=ProjectInfo)
 def edit_project(entity: ProjectKey, project: ProjectKey, body: ProjectEdit, store: StoreDep):

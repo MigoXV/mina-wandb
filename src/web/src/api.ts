@@ -1,6 +1,7 @@
 import { engineApiHref } from "./mount";
 export type Run = {
   id: string;
+  entity?: string;
   project: string;
   name: string;
   state: "registered" | "receiving" | "finished" | "failed";
@@ -61,12 +62,14 @@ export async function loadSeries(run: string, metric: string, signal: AbortSigna
   const points: Point[] = [];
   let cursor: number | null = after;
   while (cursor !== null) {
-    const query = new URLSearchParams({ metric, cursor: String(cursor), limit: "2000" });
-    const page: Page<Point, number> = await api(
-      `/runs/${encodeURIComponent(run)}/series?${query}`, { signal },
-    );
+    const page = await loadSeriesPage(run, metric, cursor, signal);
     points.push(...page.items);
     cursor = page.next_cursor;
   }
   return points;
+}
+
+export function loadSeriesPage(run: string, metric: string, cursor: number, signal?: AbortSignal) {
+  const query = new URLSearchParams({ metric, cursor: String(cursor), limit: "2000" });
+  return api<Page<Point, number>>(`/runs/${encodeURIComponent(run)}/series?${query}`, { signal });
 }

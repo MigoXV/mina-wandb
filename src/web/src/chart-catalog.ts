@@ -18,6 +18,31 @@ export async function readRunCharts(id: string, signal: AbortSignal, scope?: Pro
 
 export type RunChartsData = Awaited<ReturnType<typeof readRunCharts>>;
 
+let catalogBatchAvailable = true;
+
+async function readCatalogBatch(ids: string[], signal: AbortSignal, scope?: ProjectKey) {
+  if (scope && catalogBatchAvailable) {
+    const path = `/projects/${encodeURIComponent(scope.entity)}/${encodeURIComponent(scope.project)}/workspace-catalog`;
+    try {
+      const { items } = await api<{ items: RunChartsData[] }>(path, {
+        method: "POST", signal, body: JSON.stringify({ runs: ids }),
+      });
+      const byId = new Map(items.map(item => [item.run.id, item]));
+      return ids.map(id => ({ status: "fulfilled" as const, value: byId.get(id) }));
+    } catch (cause) {
+      if (!(cause instanceof ApiError) || ![404, 405].includes(cause.status)) throw cause;
+      catalogBatchAvailable = false;
+    }
+  }
+  return Promise.allSettled(ids.map(async id => {
+    try { return await readRunCharts(id, signal, scope); }
+    catch (cause) {
+      if (cause instanceof ApiError && cause.status === 404) return undefined;
+      throw cause;
+    }
+  }));
+}
+
 export function reportedMetrics(metrics: string[], visuals: VisualCatalog) {
   return metrics.filter(metric => !visuals.settings.metrics?.[metric]?.hidden);
 }
@@ -126,24 +151,38 @@ export function useWorkspaceCatalog(selection: string, entity?: string, project?
     const controller = new AbortController();
     const { signal } = controller;
     const scope = entity && project ? {entity, project} : undefined;
+    const failed = new Set<string>();
+    let initial = true;
     const live = watchLive(async refresh => {
       const changed = refresh.kind === "changes" && refresh.changes.every(event => event.kind === "run")
         ? [...new Set(refresh.changes.flatMap(event => event.kind === "run" ? [event.id] : []))] : ids;
-      let retrying = false;
-      for (let index = 0; index < changed.length && !signal.aborted; index += 8) {
-        await Promise.all(changed.slice(index, index + 8).map(async id => {
-          try {
-            const catalog = await readRunCharts(id, signal, scope);
-            if (!signal.aborted) data.set(id, catalog);
-          } catch (cause) {
-            if (signal.aborted) return;
-            if (cause instanceof ApiError && cause.status === 404) data.delete(id);
-            else retrying = true;
-          }
-        }));
+      const targets = refresh.kind === "poll" && failed.size ? [...failed] : changed.filter(id => requested.has(id));
+      for (let index = 0; index < targets.length && !signal.aborted;) {
+        // Publish a small lead batch so chart reads overlap the rest of the catalog.
+        const size = initial && index === 0 ? 8 : scope && catalogBatchAvailable ? 24 : 8;
+        const batch = targets.slice(index, index + size);
+        index += batch.length;
+        try {
+          const results = await readCatalogBatch(batch, signal, scope);
+          if (signal.aborted) return;
+          results.forEach((entry, position) => {
+            const id = batch[position];
+            if (entry.status === "rejected") { failed.add(id); return; }
+            failed.delete(id);
+            if (entry.value) data.set(id, entry.value);
+            else data.delete(id);
+          });
+        } catch {
+          if (signal.aborted) return;
+          batch.forEach(id => failed.add(id));
+        }
+        if (initial && index === batch.length && index < targets.length && data.size) {
+          setResult({ entries: new Map(data), selection: "", retrying: false });
+        }
       }
-      if (!signal.aborted) setResult({ entries: new Map(data), selection, retrying });
-      return !retrying;
+      initial = false;
+      if (!signal.aborted) setResult({ entries: new Map(data), selection, retrying: !!failed.size });
+      return !failed.size;
     }, event => event.kind === "run"
       ? requested.has(event.id) && (!entity || !project || sameProject(event, { entity, project })) &&
         (event.registered || event.listChanged || event.seriesChanged || !!event.visualsChanged)

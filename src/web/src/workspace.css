@@ -102,6 +102,20 @@ h1 { font-size: 19px; font-weight: 600; line-height: 1.25; }
 .native-metric-panel h3 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
 .native-metric-plot { flex: 1; min-width: 0; min-height: 0; margin-top: 4px; }
 .native-metric-empty { display: grid; place-items: center; flex: 1; text-align: center; }
+.panel-loading { display: grid; place-items: center; flex: 1; min-block-size: 40px; color: var(--text-secondary); }
+.panel-loading-dots { display: inline-flex; align-items: center; gap: 7px; block-size: 20px; }
+.panel-loading-dots > span {
+  inline-size: 5px; block-size: 5px; border-radius: 50%; background: currentColor; opacity: .64;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .panel-loading[data-visible] .panel-loading-dots > span { animation: panel-loading-hop 1.65s ease-in-out infinite; }
+  .panel-loading[data-visible] .panel-loading-dots > span:nth-child(2) { animation-delay: .16s; }
+  .panel-loading[data-visible] .panel-loading-dots > span:nth-child(3) { animation-delay: .32s; }
+  @keyframes panel-loading-hop {
+    0%, 42%, 100% { transform: translateY(0); opacity: .64; }
+    21% { transform: translateY(-5px); opacity: 1; }
+  }
+}
 .run-image-empty {
   display: grid; place-items: center; max-width: 216px; min-height: 128px; margin: 24px auto 0; padding: 12px;
   border: 1px solid var(--border); border-radius: var(--av-radius-md); background: var(--selected); text-align: center; font-size: 13px;
@@ -156,6 +170,8 @@ dialog::backdrop { background: rgb(0 0 0 / 30%); }
   align-content: flex-start; justify-content: flex-start; max-width: 30%; max-height: 100%;
 }
 .chart-legend li { display: flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; border-radius: 2px; }
+.native-metric-panel .chart-legend li { max-inline-size: min(100%, 28ch); }
+.native-metric-panel .chart-legend li > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chart-legend li:focus-visible { outline-offset: 1px; }
 .chart-legend li[data-series-highlighted] { color: var(--text-primary); }
 .chart-legend svg { flex: none; }

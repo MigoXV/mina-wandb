@@ -1,4 +1,4 @@
-import { useId, useRef } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Run } from "../api";
 import { makeMetric, panelRuns, usePanelData, type RawSeries } from "./data";
 import { exportChart } from "./export";
@@ -20,12 +20,26 @@ export function ChartCard({ panel, runs, defaults, fixed, fullscreen, onAction, 
   onError: (error: string) => void;
   grip?: PanelGrip; dropEdge?: "before" | "after";
 }) {
-  const settings = resolveChartSettings(defaults, panel.options);
-  const chosenRuns = panelRuns(runs, settings.maxRuns);
-  const { raw, error } = usePanelData(panel, chosenRuns, fixed);
-  const metric = makeMetric(panel, chosenRuns, raw, settings);
-  const title = panelTitle(panel);
+  const settings = useMemo(() => resolveChartSettings(defaults, panel.options), [defaults, panel.options]);
+  const chosenRuns = useMemo(() => panelRuns(runs, settings.maxRuns), [runs, settings.maxRuns]);
   const host = useRef<HTMLDivElement>(null);
+  const nearViewport = useRef(true);
+  const [activated, setActivated] = useState(false);
+  const priority = useCallback(() => nearViewport.current, []);
+  useEffect(() => {
+    const card = host.current;
+    if (!card || fullscreen || fixed) return;
+    const root = card.closest(".metric-scroll, .run-detail-content");
+    const observer = new IntersectionObserver(([entry]) => {
+      nearViewport.current = entry.isIntersecting;
+      if (entry.isIntersecting) setActivated(true);
+    }, { root, rootMargin: "160px 0px" });
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [fixed, fullscreen]);
+  const { raw, error, loading } = usePanelData(panel, chosenRuns, fixed, !!fullscreen || activated, priority);
+  const metric = useMemo(() => makeMetric(panel, chosenRuns, raw, settings), [panel, chosenRuns, raw, settings]);
+  const title = panelTitle(panel);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -71,7 +85,7 @@ export function ChartCard({ panel, runs, defaults, fixed, fullscreen, onAction, 
         <details className="panel-download">
           <summary><VisualIcon name="download" />下载<VisualIcon name="chevron" size={14} /></summary>
           {(["csv", "svg", "png"] as const).map(format => (
-            <button type="button" key={format} onClick={() => void download(format)}>{format.toUpperCase()}</button>
+            <button type="button" key={format} disabled={loading} onClick={() => void download(format)}>{format.toUpperCase()}</button>
           ))}
         </details>
         {menuItems.slice(3).map(([action, label, icon]) => (
@@ -83,7 +97,7 @@ export function ChartCard({ panel, runs, defaults, fixed, fullscreen, onAction, 
   return (
     <div ref={host} className={`chart-shell${fullscreen ? " chart-shell-full" : ""}`}
       data-panel-card={grip ? panel.id : undefined} data-panel-drop={dropEdge}>
-      <MetricPanel panel={panel} metric={metric} settings={settings}
+      <MetricPanel panel={panel} metric={metric} settings={settings} loading={loading}
         actions={actions} grip={grip} syncId={fullscreen || settings.axis !== defaults.axis ? undefined : "metric-" + settings.axis} fullscreen={fullscreen} />
       {error && <p className="chart-error" role="status">{error}</p>}
     </div>

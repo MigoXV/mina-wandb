@@ -153,7 +153,7 @@ export function SettingsDialog({ panel, runs, defaults, metrics, onClose, onAppl
   const edited = { ...panel, options: draft };
   const settings = resolveChartSettings(defaults, draft);
   const chosenRuns = panelRuns(runs, settings.maxRuns);
-  const { raw, error: readError } = usePanelData(edited, chosenRuns);
+  const { raw, loading, error: readError } = usePanelData(edited, chosenRuns);
   const metric = makeMetric(edited, chosenRuns, raw, settings);
   const update = <K extends keyof PanelOptions>(key: K, value: PanelOptions[K]) => {
     setError("");
@@ -184,7 +184,7 @@ export function SettingsDialog({ panel, runs, defaults, metrics, onClose, onAppl
     <Modal title="面板设置" onClose={onClose} className="settings-dialog" restoreFocus>
       <div className="settings-layout">
         <div className="settings-preview">
-          <MetricPanel panel={edited} metric={metric} settings={settings} fullscreen />
+          <MetricPanel panel={edited} metric={metric} settings={settings} loading={loading} fullscreen />
           {readError && <p role="status" className="notice">{readError}</p>}
         </div>
         <div className="settings-options">

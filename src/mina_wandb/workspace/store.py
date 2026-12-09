@@ -435,16 +435,19 @@ class Store:
             ))
 
     def visual_catalog(self, run_id):
+        with self.connection() as db:
+            return self._visual_catalog(db, run_id)
+
+    @staticmethod
+    def _visual_catalog(db, run_id):
         query = select(
             visual_samples.c.key, visual_samples.c.kind, func.count().label("samples"),
             func.max(visual_samples.c.step).label("latest_step"),
         ).where(visual_samples.c.run_id == run_id).group_by(
             visual_samples.c.key, visual_samples.c.kind,
         ).order_by(visual_samples.c.key, visual_samples.c.kind)
-        with self.connection() as db:
-            rows = db.execute(query).mappings().all()
-            settings = read_visual_settings(db, run_id)
-        return {"items": [dict(row) for row in rows], "settings": settings}
+        rows = db.execute(query).mappings()
+        return {"items": [dict(row) for row in rows], "settings": read_visual_settings(db, run_id)}
 
     def visual_samples(self, run_id, key, cursor, limit, kind=None):
         query = select(visual_samples.c.offset, visual_samples.c.step, visual_samples.c.kind, visual_samples.c.value).where(
@@ -487,26 +490,56 @@ class Store:
             return [dict(row) for row in db.execute(query).mappings()]
 
     def series(self, run_id, metric, start, end, cursor, limit):
+        with self.connection() as db:
+            return self._series(db, run_id, metric, start, end, cursor, limit, read_visual_settings(db, run_id))
+
+    @staticmethod
+    def _series(db, run_id, metric, start, end, cursor, limit, settings):
         query = point_values(run_id).where(points.c.metric == metric, points.c.offset > cursor)
         if start is not None:
             query = query.where(points.c.step >= start)
         if end is not None:
             query = query.where(points.c.step <= end)
-        with self.connection() as db:
-            definition = read_visual_settings(db, run_id).get("metrics", {}).get(metric)
-            step_metric = definition.get("stepMetric") if definition else None
-            rows = db.execute(query.order_by(points.c.offset).limit(limit + 1)).mappings().all()
-            items = [dict(row) for row in rows[:limit]]
-            if step_metric and items:
-                source = read_point_history(db, run_id, items[0]["offset"], items[-1]["offset"])
-                for item in items:
-                    value = source.get(item["offset"], {}).get(step_metric)
-                    if finite(value):
-                        item["sdk_step"] = value
+        definition = settings.get("metrics", {}).get(metric)
+        step_metric = definition.get("stepMetric") if definition else None
+        rows = db.execute(query.order_by(points.c.offset).limit(limit + 1)).mappings().all()
+        items = [dict(row) for row in rows[:limit]]
+        if step_metric and items:
+            source = read_point_history(db, run_id, items[0]["offset"], items[-1]["offset"])
+            for item in items:
+                value = source.get(item["offset"], {}).get(step_metric)
+                if finite(value):
+                    item["sdk_step"] = value
         return {
             "items": items,
             "next_cursor": rows[limit - 1]["offset"] if len(rows) > limit else None,
         }
+
+    @staticmethod
+    def _workspace_runs(db, entity, project, ids):
+        query = select(runs).where(runs.c.entity == entity, runs.c.project == project, runs.c.id.in_(ids))
+        return {row["id"]: row for row in db.execute(query).mappings()}
+
+    def workspace_catalog(self, entity, project, ids):
+        with self.connection() as db:
+            rows = self._workspace_runs(db, entity, project, ids)
+            return [
+                {"run": self.run_dict(rows[run_id]),
+                 "metrics": list(db.scalars(select(points.c.metric).where(points.c.run_id == run_id)
+                                            .distinct().order_by(points.c.metric))),
+                 "visuals": self._visual_catalog(db, run_id)}
+                for run_id in ids if run_id in rows
+            ]
+
+    def workspace_series(self, entity, project, queries):
+        with self.connection() as db:
+            rows = self._workspace_runs(db, entity, project, {run_id for run_id, _, _ in queries})
+            settings = {run_id: read_visual_settings(db, run_id) for run_id in rows}
+            return [
+                self._series(db, run_id, metric, None, None, cursor, 2000, settings[run_id])
+                if run_id in rows else None
+                for run_id, metric, cursor in queries
+            ]
 
 
 def stream_offset(db, table, run_id):

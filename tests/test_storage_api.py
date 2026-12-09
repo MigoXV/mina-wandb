@@ -89,3 +89,35 @@ def test_delete_run_requires_admin_and_preserves_its_project(tmp_path):
         assert server.post("/mina/api/v1/runs", headers=admin, json=registration).status_code == 200
         assert server.get(route + "/metrics").json() == {"items": []}
         assert server.post(stream, headers=writer, json=chunk).status_code == 200
+
+
+def test_workspace_chart_batches_match_run_routes_and_scope(tmp_path):
+    app = create_app(tmp_path / "workspace.sqlite3", dist=None)
+    store = app.state.store
+    store.register("one", "mina", "speech", "One")
+    store.register("peer", "mina", "other", "Peer")
+    store.set_visual_settings("one", {"metrics": {"loss": {"stepMetric": "epoch"}}})
+    store.ingest("one", offset=0, rows=[
+        json.dumps({"_step": step, "loss": step / 10, "epoch": step * 2})
+        for step in range(2001)
+    ], summary=None, complete=False, exitcode=0)
+
+    root = "/mina/api/v1"
+    workspace = root + "/projects/mina/speech"
+    with TestClient(app) as server:
+        response = server.post(workspace + "/workspace-catalog", json={"runs": ["one", "peer", "missing", "one"]})
+        assert response.json() == {"items": [{
+            "run": server.get(root + "/runs/one").json(),
+            "metrics": ["epoch", "loss"],
+            "visuals": server.get(root + "/runs/one/visuals").json(),
+        }]}
+        query = {"run_id": "one", "metric": "loss", "cursor": -1}
+        first, second, outside = server.post(workspace + "/workspace-series", json={"series": [
+            query, {**query, "cursor": 1999}, {**query, "run_id": "peer"},
+        ]}).json()["items"]
+        assert outside is None
+        assert first == server.get(root + "/runs/one/series", params={"metric": "loss", "limit": 2000}).json()
+        assert first["next_cursor"] == 1999
+        assert second == {"items": [{"step": 2000, "timestamp": None, "value": 200, "offset": 2000,
+                                     "sdk_step": 4000}], "next_cursor": None}
+        assert server.post(workspace + "/workspace-series", json={"series": [query] * 17}).status_code == 422

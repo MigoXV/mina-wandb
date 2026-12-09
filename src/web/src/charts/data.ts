@@ -1,13 +1,35 @@
-import { useEffect, useRef, useState } from "react";
-import { loadSeries, type Point, type Run } from "../api";
-import { watchLive } from "../live";
+import { useEffect, useState } from "react";
+import type { Point, Run } from "../api";
+import { currentSeriesRevision, watchLive } from "../live";
+import { queueSeriesPage } from "./series-queue";
 import { parseExpression } from "./expression";
 import { panelSources, panelTitle, type ChartSettings, type Metric, type VisualPanel } from "./model";
 import type { MetricPoint } from "../metric-series";
 
 export type RawSeries = { run_id: string; metric: string; points: Point[] };
 
-export function usePanelData(panel: VisualPanel, runs: Run[], fixed?: RawSeries[]) {
+type CachedSeries = RawSeries & { revision: number };
+const seriesCache = new Map<string, CachedSeries>();
+let cachedPoints = 0;
+const defaultPriority = () => true;
+
+function saveSeries(key: string, value: CachedSeries) {
+  const previous = seriesCache.get(key);
+  if (previous?.revision === value.revision &&
+      (previous.points.at(-1)?.offset ?? -1) > (value.points.at(-1)?.offset ?? -1)) return;
+  cachedPoints -= previous?.points.length ?? 0;
+  seriesCache.delete(key);
+  seriesCache.set(key, value);
+  cachedPoints += value.points.length;
+  while (cachedPoints > 300_000 || seriesCache.size > 1_000) {
+    const oldest = seriesCache.keys().next().value!;
+    cachedPoints -= seriesCache.get(oldest)!.points.length;
+    seriesCache.delete(oldest);
+  }
+}
+
+export function usePanelData(panel: VisualPanel, runs: Run[], fixed?: RawSeries[],
+  enabled = true, priority = defaultPriority) {
   let sourceNames: string[] = [];
   let error = "";
   try {
@@ -15,58 +37,87 @@ export function usePanelData(panel: VisualPanel, runs: Run[], fixed?: RawSeries[
   } catch (cause) {
     error = (cause as Error).message;
   }
-  const seriesKey = (run: Pick<Run, "id" | "created_at">, metric: string) => JSON.stringify([run.id, run.created_at, metric]);
-  const keys = runs.flatMap(run => sourceNames.map(metric => seriesKey(run, metric)));
-  const request = JSON.stringify(keys);
-  const cache = useRef(new Map<string, RawSeries>());
-  const [result, setResult] = useState<{ raw: Map<string, RawSeries>; failed: boolean }>();
+  const request = JSON.stringify(runs.flatMap(({ id, entity, project, created_at }) =>
+    sourceNames.map(metric => [id, entity, project, created_at, metric])));
+  const [result, setResult] = useState<{ raw: Map<string, CachedSeries>; failed: boolean; loading: boolean }>();
+  const keys = (JSON.parse(request) as unknown[][]).map(parts => JSON.stringify(parts));
 
   useEffect(() => {
-    if (fixed) return;
-    const requested = JSON.parse(request) as string[];
+    if (fixed || !enabled) return;
+    const requested = JSON.parse(request) as [string, string | null, string, string, string][];
     if (!requested.length) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const series = new Map(requested.map(key => {
-      const [run_id, , metric] = JSON.parse(key) as [string, string, string];
-      return [key, cache.current.get(key) ?? { run_id, metric, points: [] }];
-    }));
-    const runIds = new Set([...series.values()].map(item => item.run_id));
-    const reset = new Set<string>();
+    const sources = requested.map(parts => {
+      const [id, entity, project, created_at, metric] = parts;
+      return { key: JSON.stringify(parts), run: { id, entity: entity ?? undefined, project, created_at }, metric };
+    });
+    const runIds = new Set(sources.map(({ run }) => run.id));
+    const series = new Map<string, CachedSeries>();
     const failed = new Set<string>();
+    let initial = true;
+    let previewTimer: number | undefined;
+    for (const { key, run } of sources) {
+      const cached = seriesCache.get(key);
+      if (cached?.revision === currentSeriesRevision(run.id)) series.set(key, cached);
+    }
+    function publish(loading: boolean) {
+      if (!signal.aborted) setResult({ raw: new Map(series), failed: failed.size > 0, loading });
+    }
     const live = watchLive(async refresh => {
-      const changed = refresh.kind === "changes" ? new Set<string>() : undefined;
-      const registered = new Set<string>();
-      if (refresh.kind === "changes") {
-        for (const event of refresh.changes) {
-          if (event.kind !== "run") continue;
-          changed?.add(event.id);
-          if (event.registered || event.axesChanged) registered.add(event.id);
-        }
-      }
-      await Promise.all([...series].map(async ([key, item]) => {
-        if (changed && !changed.has(item.run_id)) return;
-        if (refresh.kind === "sync" || registered.has(item.run_id)) reset.add(key);
+      const changed = refresh.kind === "changes" ? new Set(refresh.changes.flatMap(event =>
+        event.kind === "run" ? [event.id] : [])) : undefined;
+      const retryOnly = refresh.kind === "poll" && failed.size > 0;
+      let updated = false;
+      const preview = initial && sources.some(({ key }) => !series.has(key));
+      if (initial) publish(preview);
+      await Promise.all(sources.map(async ({ key, run, metric }) => {
+        if ((changed && !changed.has(run.id)) || (retryOnly && !failed.has(key))) return;
+        const previous = series.get(key);
+        const revision = currentSeriesRevision(run.id);
+        const prior = previous?.revision === revision ? previous : undefined;
+        const added: Point[] = [];
+        let cursor: number | null = prior?.points.at(-1)?.offset ?? -1;
         try {
-          const replace = reset.has(key);
-          const points = await loadSeries(item.run_id, item.metric, signal, replace ? -1 : item.points.at(-1)?.offset);
-          if (replace || points.length) series.set(key, { ...item, points: replace ? points : item.points.concat(points) });
-          reset.delete(key);
+          while (cursor !== null) {
+            const page = await queueSeriesPage(run, metric, cursor, revision, signal, priority);
+            added.push(...page.items);
+            cursor = page.next_cursor;
+          }
+          if (signal.aborted) return;
           failed.delete(key);
+          if (prior && !added.length) return;
+          const value = { run_id: run.id, metric, revision, points: prior ? prior.points.concat(added) : added };
+          series.set(key, value);
+          if (revision === currentSeriesRevision(run.id)) saveSeries(key, value);
+          updated = true;
+          if (preview && added.length && previewTimer === undefined) {
+            previewTimer = window.setTimeout(() => {
+              previewTimer = undefined;
+              publish(true);
+            }, 120);
+          }
         } catch {
-          failed.add(key);
+          if (!signal.aborted) failed.add(key);
         }
       }));
       if (signal.aborted) return;
-      cache.current = series;
-      setResult({ raw: new Map(series), failed: failed.size > 0 });
+      window.clearTimeout(previewTimer);
+      previewTimer = undefined;
+      if (initial || updated || failed.size) publish(false);
+      else setResult(current => current?.failed ? { ...current, failed: false } : current);
+      initial = false;
       return !failed.size;
-    }, event => event.kind === "run" && (event.seriesChanged || event.registered || !!event.axesChanged) && runIds.has(event.id));
-    return () => { live.close(); controller.abort(); };
-  }, [request, fixed]);
+    }, event => event.kind === "run" && (event.seriesChanged || event.registered || !!event.axesChanged || !!event.deleted) &&
+      runIds.has(event.id));
+    return () => { live.close(); controller.abort(); window.clearTimeout(previewTimer); };
+  }, [request, fixed, enabled, priority]);
 
-  return { raw: fixed?.filter(item => sourceNames.includes(item.metric) && runs.some(run => run.id === item.run_id)) ??
-    keys.flatMap(key => result?.raw.get(key) ?? []), error: error || (result?.failed ? "部分曲线暂时不可用" : "") };
+  const raw = fixed?.filter(item => sourceNames.includes(item.metric) && runs.some(run => run.id === item.run_id)) ??
+    keys.flatMap(key => result?.raw.get(key) ?? []);
+  const loading = !fixed && keys.length > 0 && (!result || result.loading ||
+    (!result.failed && keys.some(key => !result.raw.has(key))));
+  return { raw, loading, error: error || (result?.failed ? "部分曲线暂时不可用" : "") };
 }
 
 function point(raw: Point, value: number | null = raw.value): MetricPoint {

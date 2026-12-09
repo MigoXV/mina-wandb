@@ -7,15 +7,31 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  ZIndexLayer,
 } from "recharts";
 import { metricChart } from "../metric-series";
 import { embedded } from "../mount";
+import { PanelLoading } from "../panel-loading";
 import { runColor } from "./colors";
 import { PanelHeading, type PanelGrip } from "./heading";
 import { panelTitle, type ChartSettings, type Metric, type VisualPanel } from "./model";
+import { NearestCurveMarker } from "./nearest-curve-marker";
 
-const metricValue = (value: number) =>
-  Number(value.toPrecision(6)).toString();
+function tooltipCoordinate(value: number) {
+  const magnitude = Math.abs(value);
+  if (magnitude > 0 && magnitude < 0.0001) {
+    const [mantissa, exponent] = value.toExponential(2).split("e");
+    return `${Number(mantissa)}e${exponent}`;
+  }
+  return String(Number(value.toFixed(5)));
+}
+
+function tooltipParts(value: number, scientific: boolean) {
+  const formatted = scientific ? value.toExponential(4) : value.toPrecision(5);
+  const decimal = formatted.indexOf(".");
+  return decimal === -1 ? [formatted, ""] : [formatted.slice(0, decimal), formatted.slice(decimal)];
+}
+
 function tickValue(value: number) {
   const magnitude = Math.abs(value);
   return magnitude > 0 && (magnitude < 0.01 || magnitude >= 100000)
@@ -31,6 +47,7 @@ export function MetricPanel({
   actions,
   grip,
   fullscreen = false,
+  loading = false,
 }: {
   panel: VisualPanel;
   metric?: Metric;
@@ -39,6 +56,7 @@ export function MetricPanel({
   actions?: ReactNode;
   grip?: PanelGrip;
   fullscreen?: boolean;
+  loading?: boolean;
 }) {
   const title = panelTitle(panel);
   const [hoveredSeries, setHoveredSeries] = useState<string>();
@@ -77,6 +95,10 @@ export function MetricPanel({
   const highlightLayer = seriesLayers.size + 2;
   const highlighted = settings.legend && settings.legend !== "none"
     ? [hoveredSeries, focusedSeries].find(id => id !== undefined && availableSeries.has(id)) : undefined;
+  const tooltipLines = highlighted === undefined ? projected.lines : [
+    ...projected.lines.filter(line => line.series.id === highlighted),
+    ...projected.lines.filter(line => line.series.id !== highlighted),
+  ];
   const axisTitle = settings.xLabel ?? (embedded ? "" : projected.axisLabel);
   const xLabel = (value: number) =>
     settings.axis === "timestamp"
@@ -103,7 +125,7 @@ export function MetricPanel({
                 onPointerLeave={() => setHoveredSeries(undefined)}
                 onFocus={() => setFocusedSeries(series.id)} onBlur={() => setFocusedSeries(undefined)}>
                 <svg viewBox="0 0 18 8" width="18" height="8" aria-hidden="true"><path d="M0 4h18" stroke={runColor(series.runId)} strokeWidth="2" /></svg>
-                {series.label}
+                <span title={series.label}>{series.label}</span>
               </li>
             ))}
           </ul>
@@ -152,28 +174,52 @@ export function MetricPanel({
               />
               <Tooltip
                 filterNull
-                content={({ active, label, payload }) =>
-                  active && payload?.length ? (
+                content={({ active, label, payload }) => {
+                  if (!active || !payload?.length) return null;
+                  const values = new Map(payload.map(entry => [entry.dataKey, entry.value]));
+                  const seen = new Set<string>();
+                  const rows = [];
+                  for (const { key, series } of tooltipLines) {
+                    const value = values.get(key);
+                    const runId = seriesOwners.get(series.id) ?? series.id;
+                    if (typeof value !== "number" || !Number.isFinite(value) || seen.has(runId)) continue;
+                    seen.add(runId);
+                    const raw = values.get(`${key}_raw`);
+                    rows.push({ runId, label: series.label, value,
+                      raw: typeof raw === "number" && Number.isFinite(raw) ? raw : undefined });
+                    if (rows.length === 3) break;
+                  }
+                  if (!rows.length) return null;
+                  const scientific = rows.some(row => [row.value, row.raw].some(value =>
+                    value !== undefined && value !== 0 &&
+                    (Math.abs(value) < 0.0001 || value.toPrecision(5).includes("e"))));
+                  return (
                     <div className="native-chart-tooltip">
                       <strong>
                         {projected.axisLabel}{" "}
                         {settings.axis === "timestamp"
                           ? new Date(Number(label)).toLocaleString()
-                          : label}
+                          : typeof label === "number" ? tooltipCoordinate(label) : label}
                       </strong>
-                      {payload.map((entry) => (
-                        <div key={String(entry.dataKey)}>
-                          <span>{entry.name}</span>
-                          <b>
-                            {typeof entry.value === "number"
-                              ? metricValue(entry.value)
-                              : "未回报"}
-                          </b>
-                        </div>
-                      ))}
+                      <div className="tooltip-run-list">
+                        {rows.map(row => {
+                          const [whole, fraction] = tooltipParts(row.value, scientific);
+                          const raw = row.raw === undefined ? undefined : tooltipParts(row.raw, scientific);
+                          return <div key={row.runId} className="tooltip-run-row">
+                            <b className="tooltip-value">
+                              <span className="tooltip-integer">{whole}</span><span>{fraction}</span>
+                            </b>
+                            <span className="tooltip-raw-value">
+                              {raw && <><span>(</span><span className="tooltip-integer">{raw[0]}</span><span>{raw[1]})</span></>}
+                            </span>
+                            <span className="tooltip-run-name" title={row.label}
+                              style={{ color: runColor(row.runId) }}>{row.label}</span>
+                          </div>;
+                        })}
+                      </div>
                     </div>
-                  ) : null
-                }
+                  );
+                }}
               />
               {projected.lines.map((line) => {
                 const stroke = runColor(seriesOwners.get(line.series.id) ?? line.series.id);
@@ -191,6 +237,7 @@ export function MetricPanel({
                         zIndex={emphasized ? highlightLayer : 1}
                         strokeWidth={1}
                         dot={false}
+                        activeDot={false}
                         connectNulls
                         isAnimationActive={false}
                       />
@@ -204,18 +251,25 @@ export function MetricPanel({
                       zIndex={emphasized ? highlightLayer + 1 : seriesLayers.get(line.series.id)}
                       strokeWidth={1.5}
                       dot={line.count === 1 ? { r: 2.5, opacity } : false}
-                      activeDot={{ r: 3, opacity }}
+                      activeDot={false}
                       connectNulls
                       isAnimationActive={false}
                     />
                   </Fragment>
                 );
               })}
+              <ZIndexLayer zIndex={highlightLayer + 2}>
+                <NearestCurveMarker rows={projected.rows} xKey="step" curves={projected.lines.flatMap(line => {
+                  const color = runColor(seriesOwners.get(line.series.id) ?? line.series.id);
+                  const curve = { key: line.key, color };
+                  return settings.smoothing && settings.raw ? [curve, { key: line.key + "_raw", color }] : [curve];
+                })} />
+              </ZIndexLayer>
             </LineChart>
           </ResponsiveContainer>
         </div>
         </div>
-      ) : (
+      ) : loading ? <PanelLoading label="正在加载曲线" /> : (
         <div className="native-metric-empty">
           {metric
             ? "此坐标下尚无可绘制的有效回报。"

@@ -48,6 +48,7 @@ body:has(> #root > .run-detail) { overflow: visible; }
   display: flex; width: 100%; align-items: center; gap: 8px; text-align: start; padding: 4px 6px;
   border: 0; background: transparent; min-height: 36px;
 }
+.run-section-toggle:hover { background: transparent; }
 .run-section-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .run-section-count {
   display: inline-grid; place-items: center; flex: none; min-width: 22px; min-height: 22px; padding-inline: 4px;
@@ -413,12 +414,12 @@ body:has(> #root > .run-detail) { overflow: visible; }
 [data-workspace="project"] .toolbar { min-height: 56px; }
 [data-workspace="project"] .metric-scroll { padding-block-start: 8px; }
 .panel-grid :is(.native-metric-panel, .run-visual-card) {
-  background: var(--bg-primary); border: 1px solid var(--panel-border); border-radius: var(--panel-radius);
+  background: var(--bg-primary); border: 1px solid var(--panel-border); border-radius: var(--av-radius-sm);
 }
 :is(.workbench-route, .run-detail):not([data-embedded]) :is(.metric-scroll, .run-detail-content[data-tab="charts"]) {
   background-color: var(--bg-primary);
 }
-:is(.workbench-route:not([data-embedded]), .run-detail:not([data-embedded]), .shared-workspace) .panel-grid :is(.native-metric-panel, .run-visual-card) {
+.shared-workspace .panel-grid :is(.native-metric-panel, .run-visual-card) {
   background-color: var(--surface);
 }
 @media (max-width: 740px) {

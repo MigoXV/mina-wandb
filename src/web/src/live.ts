@@ -13,12 +13,25 @@ type Refresh = { kind: "poll" | "sync" } | { kind: "changes"; changes: LiveChang
 const pollInterval = 4000;
 const listeners = new Set<(message: LiveMessage) => void>();
 let connected = false;
+let seriesRevision = 0;
+let streamRevision = 0;
+const runRevisions = new Map<string, number>();
+
+export function currentSeriesRevision(run: string) {
+  return Math.max(streamRevision, runRevisions.get(run) ?? 0);
+}
 
 export function sameProject(a: ProjectKey, b: ProjectKey) {
   return a.entity === b.entity && a.project === b.project;
 }
 
 function notify(message: LiveMessage) {
+  if (message.kind === "sync") {
+    streamRevision = ++seriesRevision;
+    runRevisions.clear();
+  } else if (message.kind === "run" && (message.axesChanged || message.registered || message.deleted)) {
+    runRevisions.set(message.id, ++seriesRevision);
+  }
   for (const listener of listeners) listener(message);
 }
 
