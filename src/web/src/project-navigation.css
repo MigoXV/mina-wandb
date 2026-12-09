@@ -1,0 +1,38 @@
+.project-frame {
+  min-width: 0; min-height: 0;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+}
+.project-navigation {
+  display: flex; flex-direction: column; gap: 4px; padding: 8px;
+  border-inline-end: 1px solid var(--border); background: var(--bg-primary);
+}
+.project-navigation > a {
+  display: flex; gap: 6px; align-items: center; justify-content: center;
+  inline-size: 40px; min-block-size: 40px; color: var(--text-secondary);
+  text-decoration: none; border-radius: var(--av-radius-sm);
+}
+.project-navigation > a:hover { background: var(--hover); color: var(--text-primary); }
+.project-navigation > a[aria-current="page"] { background: var(--selected); color: var(--accent-strong); }
+.project-navigation > a > span, .project-navigation-name { display: none; }
+.project-overview {
+  min-width: 0; overflow: auto; padding: 16px clamp(16px, 4vw, 56px) 32px;
+}
+.project-view-heading { display: flex; gap: 8px; align-items: center; }
+.project-view-heading h2 { min-width: 0; font-size: 19px; overflow-wrap: anywhere; }
+.project-view-heading > button { margin-inline-start: auto; }
+.project-description { max-width: 72ch; margin-block: 20px; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.project-facts {
+  display: grid; max-width: 72ch; grid-template-columns: minmax(110px, 35%) minmax(0, 1fr); margin: 0;
+}
+.project-facts :is(dt,dd) { margin: 0; padding: 12px 0; border-block-end: 1px solid var(--border); overflow-wrap: anywhere; }
+.project-facts dt { color: var(--text-secondary); padding-inline-end: 8px; }
+@media (max-width: 740px) {
+  .project-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .project-navigation { flex-direction: row; flex-wrap: wrap; padding: 8px 12px; border-inline-end: 0; border-block-end: 1px solid var(--border); }
+  .project-navigation-name { display: block; flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .project-navigation > a { inline-size: auto; padding: 0 8px; font-size: 13px; }
+  .project-navigation > a > span { display: inline; }
+}
+@media (max-width: 340px) {
+  .project-navigation > a > svg { display: none; }
+}

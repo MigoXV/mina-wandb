@@ -19,7 +19,7 @@ import { SectionHeading } from "./section-heading";
 import { moveSection, useSectionReorder } from "./section-reorder";
 import { SectionPage } from "./section-page";
 import { movePanel, usePanelReorder } from "./panel-reorder";
-import { useProjectSmoothing } from "./project-smoothing";
+import { useProjectChartRanges, useProjectSmoothing } from "./project-smoothing";
 import { freezePanel, newPanelId, usePreference } from "./workspace-state";
 
 type Section = ReturnType<typeof runSections>[number];
@@ -51,7 +51,8 @@ export function RunCharts({ run, metrics, visuals, visible, defaultsOpen, onDefa
     ...visuals.items.map(item => visualPanel(item, visuals))];
   const groupIds = sections.map(section => section.id);
   const [smoothing, setSmoothing] = useProjectSmoothing(run);
-  const defaults = { ...layout.defaults, ...smoothing };
+  const [projectRanges, setProjectRanges] = useProjectChartRanges(run);
+  const defaults = { ...layout.defaults, ...smoothing, projectRanges };
   const filter = search.trim();
   const { match, error: searchError } = panelSearch(filter);
   const visibleSections = sections.map(section => ({ section, panels: section.panels.filter(match) }))
@@ -254,10 +255,13 @@ export function RunCharts({ run, metrics, visuals, visible, defaultsOpen, onDefa
       <p>移除「{dialog.section.title}」及其中的面板。可通过撤销恢复布局。</p>
       <button type="button" onClick={() => { edit(withSection(layout, { ...dialog.section, hidden: true })); close(); }}>删除分区</button>
     </div></Modal>}
-    {defaultsOpen && <ChartDefaultsDialog defaults={defaults} onClose={onDefaultsClose}
-      onApply={(axis, smoothing) => {
+    {defaultsOpen && <ChartDefaultsDialog defaults={defaults} metrics={metrics} onClose={onDefaultsClose}
+      onApply={(axis, axisField, smoothing, ranges) => {
         setSmoothing(smoothing);
-        if (axis !== layout.defaults.axis) edit({ ...layout, defaults: { ...layout.defaults, axis } });
+        setProjectRanges(ranges);
+        if (axis !== layout.defaults.axis || axisField !== layout.defaults.axisField) {
+          edit({ ...layout, defaults: { ...layout.defaults, axis, axisField } });
+        }
       }} />}
     {dialog?.kind === "settings" && (dialog.panel.visual ? <Modal title="面板设置" onClose={close}>
       <form className="dialog-body" onSubmit={event => {

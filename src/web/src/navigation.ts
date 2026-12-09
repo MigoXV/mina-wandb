@@ -65,6 +65,29 @@ export function compareHref(url: URL) {
   return "/?" + query.toString();
 }
 
+export type ProjectView = "workspace" | "overview" | "comparison";
+
+export function projectView(query: URLSearchParams): ProjectView {
+  const selected = query.get("projectView");
+  return selected === "overview" || selected === "comparison" ? selected : "workspace";
+}
+
+export function projectViewHref(url: URL, view: ProjectView) {
+  const target = new URL(compareHref(url), url.origin);
+  if (view === "workspace") target.searchParams.delete("projectView");
+  else target.searchParams.set("projectView", view);
+  return localHref(target);
+}
+
+export function workspaceRunsHref(url: URL, ids: readonly string[]) {
+  const target = new URL(projectViewHref(url, "workspace"), url.origin);
+  target.searchParams.delete("run");
+  target.searchParams.delete("hiddenRun");
+  target.searchParams.set("selection", "custom");
+  ids.forEach(id => target.searchParams.append("run", id));
+  return localHref(target);
+}
+
 export const runTabs = [["charts", "图表"], ["overview", "概览"], ["model", "模型"], ["logs", "日志"]] as const;
 export type RunTab = typeof runTabs[number][0];
 

@@ -2,7 +2,7 @@ import { AccountViewButton, AccountViews } from "./account-views";
 import { ProjectPermissions, type ProjectAccess } from "./project-access";
 import { embedded } from "./mount";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, ApiError, loadPages, type Page, type Project, type ProjectKey, type Run, type RunDetailRecord } from "./api";
+import { api, ApiError, loadPages, type ProjectKey, type Run, type RunDetailRecord } from "./api";
 import { AlertDialog } from "./alerts";
 import { useAlerts } from "./alert-state";
 import { panelSearch, useWorkspaceCatalog, visualPanelId, visualSourceId, withReportedGroup, workspacePanels } from "./chart-catalog";
@@ -11,17 +11,21 @@ import { runColor } from "./charts/colors";
 import { panelRuns, type RawSeries } from "./charts/data";
 import { VisualIcon } from "./charts/icon";
 import { WorkspaceMark } from "./charts/logo";
-import { defaultSettings, panelSources, panelTitle, type ChartSettings, type VisualPanel } from "./charts/model";
+import { defaultSettings, panelSources, panelTitle, type ChartDefaults, type ChartSettings, type VisualPanel } from "./charts/model";
 import { ChartDefaultsDialog, CurveAnalysis, Modal, SettingsDialog } from "./dialogs";
 import { connectLive, sameProject, watchLive } from "./live";
-import { compareHref, localHref, navigate, projectDirectoryHref, projectHref, projectPath, projectScope, runHref, runTabs, sdkRoute, useWorkspaceUrl } from "./navigation";
+import { compareHref, localHref, navigate, projectDirectoryHref, projectHref, projectPath, projectScope, projectView, runHref, runTabs, sdkRoute, useWorkspaceUrl } from "./navigation";
 import { ProjectDirectory, ProjectEditor } from "./projects";
+import { ProjectNavigation } from "./project-navigation";
+import { readProjectRuns, useProjectEditAccess, useProjectInfo } from "./project-data";
+import { ProjectOverview } from "./project-overview";
+import { RunComparison } from "./run-comparison";
 import { ReportDialog, SharedWorkspace, ShareLink } from "./reports";
 import { addToReport, makeShare, tryCopy, type ReportDraft } from "./report-data";
 import { RunMenu } from "./run-menu";
 import { RunDetail } from "./run-detail";
 import { ProjectPanel } from "./project-panel";
-import { useProjectSmoothing } from "./project-smoothing";
+import { useProjectChartRanges, useProjectSmoothing } from "./project-smoothing";
 import { movePanel, orderPanels, usePanelReorder, type PanelOrder } from "./panel-reorder";
 import type { VisualBrowse } from "./run-visual-card";
 import { SectionHeading } from "./section-heading";
@@ -39,23 +43,9 @@ type Dialog =
 function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectKey; url: URL; workspaceControl: ReactNode; inactive: boolean }) {
   const permissions = useContext(ProjectPermissions);
   const projectResource = projectPath(scope);
-  const [scopedAccess, setScopedAccess] = useState<{ key: string; canSave: boolean }>();
-  const entity = scope.entity;
-  const projectKey = scope.project;
-  useEffect(() => {
-    if (!embedded) return;
-    const controller = new AbortController();
-    const query = new URLSearchParams({ entity, project: projectKey });
-    void fetch("/api/v2/visualization/context?" + query, { signal: controller.signal })
-      .then(async response => {
-        if (!response.ok || controller.signal.aborted) return;
-        const context: ProjectAccess = await response.json();
-        if (!controller.signal.aborted) setScopedAccess({ key: projectResource, canSave: context.can_save });
-      }).catch(() => {});
-    return () => controller.abort();
-  }, [entity, projectKey, projectResource]);
-  const [project, setProject] = useState<Project>();
-  const [projectError, setProjectError] = useState("");
+  const { entity, project: projectKey } = scope;
+  const { project, error: projectError, setProject } = useProjectInfo(scope);
+  const canEditProject = useProjectEditAccess(scope);
   const [editingProject, setEditingProject] = useState(false);
   const [runs, setRuns] = useState<Run[]>([]);
   const [pinnedIds, setPinnedIds] = usePreference<string[]>("pinned-runs" + projectResource, []);
@@ -73,7 +63,9 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
   const [groupOverrides, setGroupOverrides] = usePreference<Record<string, boolean>>("collapsed-groups" + projectResource, {}, false);
   const [searchOverrides, setSearchOverrides] = useState<Map<string, boolean>>(new Map());
   const [smoothing, setSmoothing] = useProjectSmoothing(scope);
-  const [axis, setAxis] = usePreference<ChartSettings["axis"]>("axis" + projectResource, "globalStep", false);
+  const [projectRanges, setProjectRanges] = useProjectChartRanges(scope);
+  const [axis, setAxis] = usePreference<ChartSettings["axis"]>("axis" + projectResource, "globalStep");
+  const [axisField, setAxisField] = usePreference("axis-field" + projectResource, "");
   const [panels, setPanels] = usePreference<VisualPanel[]>("panels" + projectResource, []);
   const [hiddenPanels, setHiddenPanels] = usePreference<string[]>("hidden-panels" + projectResource, []);
   const [storedGroupOrder, setGroupOrder] = usePreference<string[]>("section-order" + projectResource, []);
@@ -106,25 +98,8 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
   const selectedRuns = selectedCatalogs.map(item => item.run);
   const { panels: allPanels, scalars, visuals } = workspacePanels(selectedCatalogs);
   const metrics = [...scalars.keys()].sort();
+  const axisMetrics = [...new Set(selectedCatalogs.flatMap(catalog => catalog.metrics))].sort();
   const catalogsLoading = !!selectedIds.length && catalogs.selection !== selection;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    const live = watchLive(async () => {
-      try {
-        const record = await api<Project>(projectResource, { signal });
-        if (!signal.aborted) { setProject(record); setProjectError(""); }
-      } catch (cause) {
-        if (signal.aborted) return;
-        const missing = cause instanceof ApiError && cause.status === 404;
-        if (missing) { setProject(undefined); setEditingProject(false); }
-        setProjectError((cause as Error).message);
-        return missing;
-      }
-    }, event => event.kind === "projects" && event.projects.some(item => sameProject(item, { entity, project: projectKey })));
-    return () => { live.close(); controller.abort(); };
-  }, [projectResource, entity, projectKey]);
 
   useEffect(() => {
     if (inactive || !openedRun.current) return;
@@ -162,7 +137,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     const live = watchLive(async () => {
       const requested = depth;
       try {
-        const page = await loadPages(cursor => readRuns(signal, entity, projectKey, runSearch, cursor), requested);
+        const page = await loadPages(cursor => readProjectRuns(signal, entity, projectKey, runSearch, cursor), requested);
         if (!signal.aborted) { setRuns(page.items); setCursor(page.next_cursor); setRunListError(""); }
       } catch (err) {
         if (signal.aborted) return;
@@ -188,7 +163,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     const { signal } = controller;
     const live = watchLive(async () => {
       try {
-        const page = await loadPages(cursor => readRuns(signal, entity, projectKey, "", cursor), Infinity);
+        const page = await loadPages(cursor => readProjectRuns(signal, entity, projectKey, "", cursor), Infinity);
         if (!signal.aborted) {
           setAllRunIds([...new Set(page.items.map(run => run.id))]);
           setSelectionError("");
@@ -304,7 +279,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
   const ordered = visibleGroups.flatMap(group => group.panels);
   const position = ordered.findIndex(panel => panel.id === full);
   const current = ordered[position];
-  const defaults: ChartSettings = { ...defaultSettings, axis, ...smoothing };
+  const defaults: ChartDefaults = { ...defaultSettings, axis, axisField: axisField || undefined, ...smoothing, projectRanges };
   function sourcesFor(panel: VisualPanel) {
     return panel.visual ? [...(visuals.get(visualPanelId(panel.visual, panel.metric))?.values() ?? [])] : [];
   }
@@ -483,7 +458,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     <h2>{project?.name ?? scope.project}</h2>
     {project?.description && <p title={project.description}>{project.description}</p>}
   </div>;
-  const editProject = project && permissions.can_save && (!embedded || (scopedAccess?.key === projectResource && scopedAccess.canSave)) &&
+  const editProject = project && canEditProject &&
     <button type="button" onClick={() => setEditingProject(true)}>编辑项目</button>;
   const reportActions = <>
     {!!alerts.rules.length && <button onClick={() => { alerts.clearNotice(); setModal({ kind: "alerts" }); }}>告警</button>}
@@ -495,10 +470,6 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
   }}>运行</button>;
   return (
     <>
-      {!embedded && <div className="workspace-top"><header className="workspace-header">
-        <h1><WorkspaceMark />Mina W&amp;B</h1>
-        {workspaceControl}
-      </header></div>}
       <div className="workspace" data-workspace="project" data-panel-scope="" {...panelReorder.scope}>
         <aside className="desktop-runs" aria-label="运行列表">{runList}</aside>
         <main className="metrics-workspace">
@@ -578,8 +549,10 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
         }}>撤销</button></> : feedback || alerts.notice}
         <button onClick={() => { setFeedback(""); setUndo(undefined); alerts.clearNotice(); }}>关闭消息</button>
       </div>}
-      {modal?.kind === "defaults" && <ChartDefaultsDialog defaults={defaults} onClose={close}
-        onApply={(nextAxis, nextSmoothing) => { setAxis(nextAxis); setSmoothing(nextSmoothing); }} />}
+      {modal?.kind === "defaults" && <ChartDefaultsDialog defaults={defaults} metrics={axisMetrics} onClose={close}
+        onApply={(nextAxis, field, nextSmoothing, nextRanges) => {
+          setAxis(nextAxis); setAxisField(field ?? ""); setSmoothing(nextSmoothing); setProjectRanges(nextRanges);
+        }} />}
       {modal?.kind === "settings" && (modal.panel.visual ? <Modal title="面板设置" onClose={close}>
         <form className="dialog-body" onSubmit={event => {
           event.preventDefault();
@@ -591,7 +564,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
           <button type="submit" className="primary-button">保存</button>
         </form>
       </Modal> : <SettingsDialog panel={modal.panel} runs={selectedRuns} defaults={defaults}
-        metrics={metrics} onClose={close} onApply={panel => { change(panel); close(); }} />)}
+        metrics={metrics} axisMetrics={axisMetrics} onClose={close} onApply={panel => { change(panel); close(); }} />)}
       {modal?.kind === "analysis" && <CurveAnalysis panel={modal.panel} runs={selectedRuns} raw={modal.raw} onClose={close} />}
       {modal?.kind === "move" && <MoveDialog panel={modal.panel} groups={[...sections.keys()]} onClose={close} onApply={group => {
         change({ ...modal.panel, group, moved: true });
@@ -609,7 +582,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
       {modal?.kind === "report" && <ReportDialog report={report} onChange={setReport} onClose={close}
         onLink={url => setModal({ kind: "link", url })} />}
       {modal?.kind === "link" && <ShareLink url={modal.url} onClose={close} />}
-      {editingProject && project && <ProjectEditor project={project} onClose={() => setEditingProject(false)}
+      {editingProject && project && canEditProject && <ProjectEditor project={project} onClose={() => setEditingProject(false)}
         onSave={saved => { setProject(saved); setEditingProject(false); }} />}
     </>
   );
@@ -617,12 +590,6 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
 
 function inProject(item: ProjectKey, entity: string, project: string) {
   return sameProject(item, { entity, project });
-}
-
-function readRuns(signal: AbortSignal, entity: string, project: string, search = "", cursor?: string) {
-  const query = new URLSearchParams({ search, entity, project });
-  if (cursor) query.set("cursor", cursor);
-  return api<Page<Run>>("/runs?" + query, { signal });
 }
 
 function MoveDialog({ panel, groups, onClose, onApply }: {
@@ -665,6 +632,7 @@ function WorkspaceRoutes() {
   const share = url.searchParams.get("share");
   const scope = projectScope(url.searchParams);
   const runId = route?.run ?? /^\/runs\/([A-Za-z0-9_-]{1,128})\/?$/.exec(url.pathname)?.[1];
+  const view = projectView(url.searchParams);
   const tabParam = url.searchParams.get("tab");
   const tab = runTabs.find(([key]) => key === tabParam)?.[0] ?? "charts";
   const legacyComparison = !runId && !scope && url.searchParams.has("run");
@@ -708,8 +676,14 @@ function WorkspaceRoutes() {
   if (cover) return <StandaloneCover themeControl={workspaceControl} />;
   if (!runId && !scope) return <ProjectDirectory themeControl={workspaceControl} />;
   return <AccountViews scope={scope}>
-    {scope && <div className="workbench-route" data-embedded={embedded || undefined} hidden={!!runId} inert={!!runId}>
-      <Workspace key={projectPath(scope)} scope={scope} url={url} workspaceControl={workspaceControl} inactive={!!runId} />
+    {scope && <div key={projectPath(scope)} className="workbench-route" data-embedded={embedded || undefined} hidden={!!runId} inert={!!runId}>
+      {!embedded && <header className="workspace-header"><h1><WorkspaceMark />Mina W&amp;B</h1>{workspaceControl}</header>}
+      <div className="project-frame">
+        <ProjectNavigation url={url} view={view} name={scope.project} />
+        {view === "overview" && !runId && <ProjectOverview scope={scope} />}
+        {view === "workspace" && <Workspace scope={scope} url={url} workspaceControl={workspaceControl} inactive={!!runId} />}
+        {view === "comparison" && <RunComparison scope={scope} url={url} />}
+      </div>
     </div>}
     {runId && <RunDetail key={`${scope?.entity}/${scope?.project}/${runId}`} id={runId} tab={tab} origin={origin} projectScope={scope}
       workspaceHref={scope ? compareHref(url) : ""} workspaceControl={workspaceControl} />}

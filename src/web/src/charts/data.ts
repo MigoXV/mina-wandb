@@ -3,7 +3,7 @@ import type { Point, Run } from "../api";
 import { currentSeriesRevision, watchLive } from "../live";
 import { queueSeriesPage } from "./series-queue";
 import { parseExpression } from "./expression";
-import { panelSources, panelTitle, type ChartSettings, type Metric, type VisualPanel } from "./model";
+import { chartSources, panelSources, panelTitle, type ChartSettings, type Metric, type VisualPanel } from "./model";
 import type { MetricPoint } from "../metric-series";
 
 export type RawSeries = { run_id: string; metric: string; points: Point[] };
@@ -28,12 +28,12 @@ function saveSeries(key: string, value: CachedSeries) {
   }
 }
 
-export function usePanelData(panel: VisualPanel, runs: Run[], fixed?: RawSeries[],
+export function usePanelData(panel: VisualPanel, runs: Run[], settings: ChartSettings, fixed?: RawSeries[],
   enabled = true, priority = defaultPriority) {
   let sourceNames: string[] = [];
   let error = "";
   try {
-    sourceNames = panelSources(panel);
+    sourceNames = chartSources(panel, settings);
   } catch (cause) {
     error = (cause as Error).message;
   }
@@ -130,15 +130,45 @@ function point(raw: Point, value: number | null = raw.value): MetricPoint {
 export function makeMetric(panel: VisualPanel, runs: Run[], raw: RawSeries[], settings: ChartSettings): Metric {
   const label = panelTitle(panel);
   const result: Metric = { label, series: [] };
+  const field = settings.axis === "field" ? settings.axisField : undefined;
+  const xByRun = new Map<string, Map<number, number>>();
+  if (field) {
+    for (const item of raw) {
+      if (item.metric !== field) continue;
+      const byStep = new Map<number, number>();
+      for (const sample of item.points) if (Number.isFinite(sample.value)) byStep.set(sample.step, sample.value);
+      xByRun.set(item.run_id, byStep);
+    }
+  }
+  function coordinates(runId: string, samples: { point: Point; value: number | null }[]) {
+    if (!field) return samples.map(sample => point(sample.point, sample.value));
+    const byStep = xByRun.get(runId);
+    if (!byStep) return [];
+    const paired = new Map<number, { point: Point; value: number }>();
+    for (const sample of samples) {
+      const x = byStep.get(sample.point.step);
+      if (x === undefined || sample.value === null || !Number.isFinite(sample.value)) continue;
+      const previous = paired.get(x)?.point;
+      if (!previous || sample.point.step > previous.step ||
+        (sample.point.step === previous.step && sample.point.offset >= previous.offset)) {
+        paired.set(x, { point: sample.point, value: sample.value });
+      }
+    }
+    return [...paired].sort(([a], [b]) => a - b).map(([x, sample]) => ({
+      ...point(sample.point, sample.value), globalStep: x,
+    }));
+  }
   if (panel.options.expression) {
     let expression;
     try { expression = parseExpression(panel.options.expression); }
     catch { return result; }
+    const sources = new Set(expression.metrics);
     for (const run of runs) {
       const rows = new Map<number, { point: Point; values: Map<string, number> }>();
       for (const series of raw.filter(item => item.run_id === run.id)) {
+        if (!sources.has(series.metric)) continue;
         for (const sample of series.points) {
-        const coordinate = settings.axis === "timestamp" ? sample.timestamp : sample.sdk_step ?? sample.step;
+          const coordinate = field ? sample.step : settings.axis === "timestamp" ? sample.timestamp : sample.sdk_step ?? sample.step;
           if (coordinate === null) continue;
           const row = rows.get(coordinate) ?? { point: sample, values: new Map() };
           row.values.set(series.metric, sample.value);
@@ -147,18 +177,22 @@ export function makeMetric(panel: VisualPanel, runs: Run[], raw: RawSeries[], se
       }
       result.series.push({
         id: run.id, name: label, label: run.name, runId: run.id, runName: run.name,
-        points: [...rows].sort(([a], [b]) => a - b).map(([, row]) => point(row.point, expression.evaluate(row.values))),
+        points: coordinates(run.id, [...rows].sort(([a], [b]) => a - b)
+          .map(([, row]) => ({ point: row.point, value: expression.evaluate(row.values) }))),
       });
     }
   } else {
+    const sources = new Set(panelSources(panel));
     const multiple = (panel.options.metrics?.length ?? 0) > 1;
     for (const item of raw) {
       const run = runs.find(run => run.id === item.run_id);
-      if (!run) continue;
+      if (!run || !sources.has(item.metric)) continue;
       result.series.push({
         id: JSON.stringify([run.id, item.metric]), name: item.metric,
         label: multiple ? `${run.name} · ${item.metric}` : run.name,
-        runId: run.id, runName: run.name, points: item.points.map(sample => point(sample)),
+        runId: run.id, runName: run.name, points: field
+          ? coordinates(run.id, item.points.map(sample => ({ point: sample, value: sample.value })))
+          : item.points.map(sample => point(sample)),
       });
     }
   }

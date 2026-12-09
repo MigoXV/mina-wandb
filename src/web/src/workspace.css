@@ -246,6 +246,7 @@ dialog::backdrop { background: rgb(0 0 0 / 30%); }
 .settings-fields .inline-field input { width: auto; }
 .settings-axis, .metric-picker { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .settings-axis { display: grid; gap: 8px; border-block-start: 1px solid var(--border); }
+.settings-axis select { min-width: 0; width: 100%; }
 .settings-axis > legend { padding-inline-end: 8px; margin-block-end: 8px; color: var(--text-primary); font-weight: 500; }
 .smoothing-fields, .metric-picker details[open] { display: grid; gap: 8px; }
 .smoothing-fields p, .metric-picker p { margin: 0; font-size: 13px; color: var(--text-secondary); }

@@ -84,7 +84,7 @@ export function MetricPanel({
             })),
           }))
         : series,
-      { axis: settings.axis, smoothing: settings.smoothing, smoothingMethod: settings.smoothingMethod },
+      { axis: settings.axis === "field" ? "globalStep" : settings.axis, smoothing: settings.smoothing, smoothingMethod: settings.smoothingMethod },
     );
     return { ...chart, nonPositive };
   }, [metric, settings.axis, settings.smoothing, settings.smoothingMethod, settings.logarithmic]);
@@ -99,7 +99,8 @@ export function MetricPanel({
     ...projected.lines.filter(line => line.series.id === highlighted),
     ...projected.lines.filter(line => line.series.id !== highlighted),
   ];
-  const axisTitle = settings.xLabel ?? (embedded ? "" : projected.axisLabel);
+  const axisLabel = settings.axisField ?? projected.axisLabel;
+  const axisTitle = settings.xLabel ?? (embedded ? "" : axisLabel);
   const xLabel = (value: number) =>
     settings.axis === "timestamp"
       ? new Date(value).toLocaleTimeString([], {
@@ -133,7 +134,7 @@ export function MetricPanel({
         <div
           className="native-metric-plot"
           role="img"
-          aria-label={`${title}，${projected.axisLabel}，${metric?.series.map((s) => s.runName).join("、") || "无运行"}`}
+          aria-label={`${title}，${axisLabel}，${metric?.series.map((s) => s.runName).join("、") || "无运行"}`}
         >
           <ResponsiveContainer width="100%" height="100%">
             <LineChart
@@ -150,9 +151,7 @@ export function MetricPanel({
                 allowDataOverflow
                 label={axisTitle ? { value: axisTitle, position: embedded ? "insideBottom" : "insideBottomRight",
                   fontSize: settings.fontSize ?? 11, fill: "var(--text-secondary)", ...(embedded ? {} : { offset: -8 }) } : undefined}
-                allowDecimals={
-                  settings.axis === "timestamp"
-                }
+                allowDecimals={settings.axis !== "globalStep"}
                 axisLine={false}
                 tickLine={false}
                 tick={{ fontSize: settings.fontSize ?? 10, fill: "var(--text-secondary)" }}
@@ -196,7 +195,7 @@ export function MetricPanel({
                   return (
                     <div className="native-chart-tooltip">
                       <strong>
-                        {projected.axisLabel}{" "}
+                        {axisLabel}{" "}
                         {settings.axis === "timestamp"
                           ? new Date(Number(label)).toLocaleString()
                           : typeof label === "number" ? tooltipCoordinate(label) : label}
@@ -272,7 +271,9 @@ export function MetricPanel({
       ) : loading ? <PanelLoading label="正在加载曲线" /> : (
         <div className="native-metric-empty">
           {metric
-            ? "此坐标下尚无可绘制的有效回报。"
+            ? settings.axis === "field" && !projected.nonPositive
+              ? "横轴与纵轴指标尚无相同 Step 的有效回报。"
+              : "此坐标下尚无可绘制的有效回报。"
             : "当前运行未回报此面板需要的指标。"}
         </div>
       )}

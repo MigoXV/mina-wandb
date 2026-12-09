@@ -1,6 +1,6 @@
 import { engineHref } from "./mount";
 import { api, type Run } from "./api";
-import { defaultSettings, panelTitle, type VisualPanel } from "./charts/model";
+import { panelTitle, type ChartDefaults, type VisualPanel } from "./charts/model";
 import { freezePanel, type FrozenPanel, type FrozenVisualSource, type SavedShare } from "./workspace-state";
 
 export type ReportDraft = { title: string; items: { panel: FrozenPanel; runs: string[] }[] };
@@ -18,7 +18,7 @@ export async function tryCopy(url: string) {
   catch { return false; }
 }
 
-export function addToReport(draft: ReportDraft, panel: VisualPanel, defaults: typeof defaultSettings, runs: Run[],
+export function addToReport(draft: ReportDraft, panel: VisualPanel, defaults: ChartDefaults, runs: Run[],
                             offset?: number, visualSources?: FrozenVisualSource[]): ReportDraft {
   const panelCopy = freezePanel(panel, defaults, offset);
   const ids = runs.map(run => run.id);

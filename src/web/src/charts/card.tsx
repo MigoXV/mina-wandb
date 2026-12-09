@@ -4,7 +4,7 @@ import { makeMetric, panelRuns, usePanelData, type RawSeries } from "./data";
 import { exportChart } from "./export";
 import type { PanelGrip } from "./heading";
 import { VisualIcon, type VisualIconName } from "./icon";
-import { panelTitle, resolveChartSettings, type ChartSettings, type VisualPanel } from "./model";
+import { chartRangeKey, panelSources, panelTitle, resolveChartSettings, type ChartDefaults, type VisualPanel } from "./model";
 import { MetricPanel } from "./panel";
 
 export type PanelAction = "alert" | "fullscreen" | "settings" | "analysis" | "report" | "panel-link" | "report-link" | "copy" | "move" | "remove";
@@ -15,7 +15,7 @@ const menuItems: readonly [PanelAction, string, VisualIconName][] = [
 ];
 
 export function ChartCard({ panel, runs, defaults, fixed, fullscreen, onAction, onError, grip, dropEdge }: {
-  panel: VisualPanel; runs: Run[]; defaults: ChartSettings; fixed?: RawSeries[]; fullscreen?: boolean;
+  panel: VisualPanel; runs: Run[]; defaults: ChartDefaults; fixed?: RawSeries[]; fullscreen?: boolean;
   onAction?: (action: PanelAction, panel: VisualPanel, raw: RawSeries[]) => void;
   onError: (error: string) => void;
   grip?: PanelGrip; dropEdge?: "before" | "after";
@@ -37,7 +37,7 @@ export function ChartCard({ panel, runs, defaults, fixed, fullscreen, onAction, 
     observer.observe(card);
     return () => observer.disconnect();
   }, [fixed, fullscreen]);
-  const { raw, error, loading } = usePanelData(panel, chosenRuns, fixed, !!fullscreen || activated, priority);
+  const { raw, error, loading } = usePanelData(panel, chosenRuns, settings, fixed, !!fullscreen || activated, priority);
   const metric = useMemo(() => makeMetric(panel, chosenRuns, raw, settings), [panel, chosenRuns, raw, settings]);
   const title = panelTitle(panel);
   const menu = useRef<HTMLDivElement>(null);
@@ -45,12 +45,18 @@ export function ChartCard({ panel, runs, defaults, fixed, fullscreen, onAction, 
   const button = useRef<HTMLButtonElement>(null);
   function select(action: PanelAction) {
     menu.current?.hidePopover();
-    onAction?.(action, panel, raw);
+    const data = action === "analysis" && raw.length ? metricInputs() : raw;
+    onAction?.(action, panel, data);
+  }
+  function metricInputs() {
+    if (!settings.axisField || !raw.length) return raw;
+    const sources = new Set(panelSources(panel));
+    return raw.filter(series => sources.has(series.metric));
   }
   async function download(format: "csv" | "svg" | "png") {
     menu.current?.hidePopover();
     try {
-      if (host.current) await exportChart(format, title, host.current, raw, chosenRuns);
+      if (host.current) await exportChart(format, title, host.current, format === "csv" ? metricInputs() : raw, chosenRuns);
     } catch (cause) {
       onError((cause as Error).message);
     }
@@ -98,7 +104,7 @@ export function ChartCard({ panel, runs, defaults, fixed, fullscreen, onAction, 
     <div ref={host} className={`chart-shell${fullscreen ? " chart-shell-full" : ""}`}
       data-panel-card={grip ? panel.id : undefined} data-panel-drop={dropEdge}>
       <MetricPanel panel={panel} metric={metric} settings={settings} loading={loading}
-        actions={actions} grip={grip} syncId={fullscreen || settings.axis !== defaults.axis ? undefined : "metric-" + settings.axis} fullscreen={fullscreen} />
+        actions={actions} grip={grip} syncId={fullscreen ? undefined : "metric-" + chartRangeKey(settings.axis, settings.axisField)} fullscreen={fullscreen} />
       {error && <p className="chart-error" role="status">{error}</p>}
     </div>
   );

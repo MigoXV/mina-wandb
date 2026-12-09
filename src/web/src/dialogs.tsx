@@ -3,7 +3,8 @@ import type { Run } from "./api";
 import { makeMetric, panelRuns, usePanelData, type RawSeries } from "./charts/data";
 import { parseExpression } from "./charts/expression";
 import { VisualIcon } from "./charts/icon";
-import { panelTitle, resolveChartSettings, type ChartSettings, type PanelOptions, type VisualPanel } from "./charts/model";
+import { chartRangeKey, isChartRangeKey, panelTitle, panelXRangeKey, resolveChartSettings, validAxisRange, type AxisRange, type ChartDefaults, type ChartSettings,
+  type PanelOptions, type ProjectChartRanges, type VisualPanel } from "./charts/model";
 import { MetricPanel } from "./charts/panel";
 import { isSmoothingMethod, smoothingSize, type Smoothing } from "./charts/smoothing";
 
@@ -87,24 +88,100 @@ function SmoothingFields({ value, inherited, onChange }: {
   </div>;
 }
 
-export function ChartDefaultsDialog({ defaults, onApply, onClose }: {
-  defaults: ChartSettings; onApply: (axis: ChartSettings["axis"], smoothing: Smoothing) => void; onClose: () => void;
+function axisLabel(axis: ChartSettings["axis"], field?: string) {
+  if (axis === "field") return field ?? "指标";
+  return axis === "timestamp" ? "实际时间（毫秒）" : "Step";
+}
+
+function AxisPicker({ axis, field, metrics, label, inherited, onChange }: {
+  axis?: ChartSettings["axis"]; field?: string; metrics: string[]; label: string; inherited?: ChartDefaults;
+  onChange: (axis?: ChartSettings["axis"], field?: string) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const matches = [...new Set(metrics)].filter(name => name !== field && name.toLowerCase().includes(query));
+  return <>
+    <select aria-label={label} value={axis ?? ""} onChange={event => {
+      const next = event.target.value as ChartSettings["axis"] | "";
+      setSearch("");
+      onChange(next || undefined, next === "field" && inherited?.axis === "field" ? inherited.axisField : undefined);
+    }}>
+      {inherited && <option value="">跟随页面设置（{axisLabel(inherited.axis, inherited.axisField)}）</option>}
+      <option value="globalStep">Step</option>
+      <option value="timestamp">实际时间（毫秒）</option>
+      <option value="field">指标</option>
+    </select>
+    {axis === "field" && <>
+      <label>搜索横轴指标<input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <label>横轴指标<select value={field ?? ""} onChange={event => onChange("field", event.target.value || undefined)}>
+        <option value="" disabled>{matches.length || field ? "选择指标" : "没有匹配的指标"}</option>
+        {field && <option value={field}>{field}</option>}
+        {matches.map(name => <option key={name} value={name}>{name}</option>)}
+      </select></label>
+    </>}
+  </>;
+}
+
+export function ChartDefaultsDialog({ defaults, metrics, onApply, onClose }: {
+  defaults: ChartDefaults;
+  metrics: string[];
+  onApply: (axis: ChartSettings["axis"], field: string | undefined, smoothing: Smoothing, ranges: ProjectChartRanges) => void;
+  onClose: () => void;
 }) {
   const [smoothing, setSmoothing] = useState<Smoothing>(() => ({
     smoothing: defaults.smoothing, smoothingMethod: defaults.smoothingMethod,
   }));
+  const [axis, setAxis] = useState(defaults.axis);
+  const [field, setField] = useState(defaults.axisField);
+  const key = chartRangeKey(axis, field);
+  const [ranges, setRanges] = useState<ProjectChartRanges>(() => defaults.projectRanges ?? {});
+  const [error, setError] = useState("");
+  const rangeFields = (key: keyof ProjectChartRanges, label: string) => (
+    <div className="field-pair">
+      {(["min", "max"] as const).map(bound => <label key={bound}>
+        {bound === "min" ? "最小值" : "最大值"}
+        <input type="number" step="any" aria-label={label + (bound === "min" ? "最小值" : "最大值")} placeholder="自动"
+          value={ranges[key]?.[bound] ?? ""}
+          onChange={event => {
+            const value = event.target.value === "" ? undefined : event.target.valueAsNumber;
+            setError("");
+            setRanges(current => ({ ...current, [key]: { ...current[key], [bound]: value } }));
+          }} />
+      </label>)}
+    </div>
+  );
   return <Modal title="图表设置" onClose={onClose} restoreFocus><form onSubmit={event => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    onApply(form.get("axis") === "timestamp" ? "timestamp" : "globalStep", smoothing);
+    if (!key) {
+      setError("请选择横轴指标");
+      return;
+    }
+    const invalid = Object.keys(ranges).find(key => isChartRangeKey(key) && !validAxisRange(ranges[key] ?? {}));
+    if (invalid) {
+      const invalidField = invalid.startsWith("field:") ? invalid.slice(6) : undefined;
+      const invalidAxis = invalidField ? "field" : invalid === "timestamp" ? "timestamp" : "globalStep";
+      setError(`${invalid === "y" ? "纵轴" : axisLabel(invalidAxis, invalidField) + "横轴"}的最小值须小于最大值`);
+      if (invalid !== "y") { setAxis(invalidAxis); setField(invalidField); }
+      return;
+    }
+    onApply(axis, field, smoothing, ranges);
     onClose();
   }}>
     <div className="dialog-body">
       <SmoothingFields value={smoothing} onChange={next => { if (next) setSmoothing(next); }} />
-      <p>项目与运行详情共享。单个面板可覆盖。</p>
-      <label>当前页面的横轴<select name="axis" defaultValue={defaults.axis}>
-        <option value="globalStep">Step</option><option value="timestamp">实际时间</option>
-      </select></label>
+      <p>平滑与坐标范围在项目工作台和运行详情间共享，单个面板可覆盖。范围留空时自动计算。</p>
+      <fieldset className="settings-axis"><legend>横轴</legend>
+        <AxisPicker axis={axis} field={field} metrics={metrics} label="当前页面的横轴" onChange={(next, field) => {
+          setAxis(next ?? "globalStep");
+          setField(field);
+          setError("");
+        }} />
+        {key && rangeFields(key, "横轴")}
+      </fieldset>
+      <fieldset className="settings-axis"><legend>纵轴</legend>
+        {rangeFields("y", "纵轴")}
+      </fieldset>
+      {error && <p role="alert">{error}</p>}
     </div>
     <footer><button type="button" onClick={onClose}>取消</button><button className="primary-button" type="submit">应用</button></footer>
   </form></Modal>;
@@ -143,8 +220,8 @@ function MetricPicker({ values, metrics, onChange }: {
   </fieldset>;
 }
 
-export function SettingsDialog({ panel, runs, defaults, metrics, onClose, onApply }: {
-  panel: VisualPanel; runs: Run[]; defaults: ChartSettings; metrics: string[];
+export function SettingsDialog({ panel, runs, defaults, metrics, axisMetrics = metrics, onClose, onApply }: {
+  panel: VisualPanel; runs: Run[]; defaults: ChartDefaults; metrics: string[]; axisMetrics?: string[];
   onClose: () => void; onApply: (panel: VisualPanel) => void;
 }) {
   const [draft, setDraft] = useState<PanelOptions>(panel.options);
@@ -152,32 +229,44 @@ export function SettingsDialog({ panel, runs, defaults, metrics, onClose, onAppl
   const [error, setError] = useState("");
   const edited = { ...panel, options: draft };
   const settings = resolveChartSettings(defaults, draft);
+  const xRangeAxis = chartRangeKey(settings.axis, settings.axisField);
+  const savedRangeAxis = panelXRangeKey(draft, xRangeAxis);
+  const showXOverride = savedRangeAxis === xRangeAxis;
   const chosenRuns = panelRuns(runs, settings.maxRuns);
-  const { raw, loading, error: readError } = usePanelData(edited, chosenRuns);
+  const { raw, loading, error: readError } = usePanelData(edited, chosenRuns, settings);
   const metric = makeMetric(edited, chosenRuns, raw, settings);
   const update = <K extends keyof PanelOptions>(key: K, value: PanelOptions[K]) => {
     setError("");
     setDraft(current => ({ ...current, [key]: value }));
   };
   const numberField = (label: string, key: "xMin" | "xMax" | "yMin" | "yMax" | "maxRuns") => (
-    <label>{label}<input type="number" step={key === "maxRuns" ? 1 : "any"} value={draft[key] ?? ""}
-      onChange={event => update(key, event.target.value === "" ? undefined : event.target.valueAsNumber)} /></label>
+    <label>{label}<input type="number" step={key === "maxRuns" ? 1 : "any"}
+      value={(key === "xMin" || key === "xMax") && !showXOverride ? "" : draft[key] ?? ""}
+      placeholder={key === "maxRuns" || settings[key] === undefined ? undefined : String(settings[key])}
+      onChange={event => {
+        const value = event.target.value === "" ? undefined : event.target.valueAsNumber;
+        if (key !== "xMin" && key !== "xMax") return update(key, value);
+        setError("");
+        setDraft(current => ({ ...current, ...(!showXOverride && { xMin: undefined, xMax: undefined }),
+          xRangeAxis, [key]: value }));
+      }} /></label>
   );
   function apply() {
     try {
       if (draft.expression?.trim()) parseExpression(draft.expression);
+      if (draft.axis === "field" && !draft.axisField) throw new Error("请选择横轴指标");
       if (draft.maxRuns !== undefined && (!Number.isInteger(draft.maxRuns) || draft.maxRuns < 1 || draft.maxRuns > 30)) {
         throw new Error("最大运行数须为 1 至 30");
       }
-      for (const [min, max] of [[draft.xMin, draft.xMax], [draft.yMin, draft.yMax]]) {
-        if ((min !== undefined && !Number.isFinite(min)) || (max !== undefined && !Number.isFinite(max)) ||
-            (min !== undefined && max !== undefined && min >= max)) throw new Error("最小值须小于最大值");
+      for (const range of [{ min: draft.xMin, max: draft.xMax }, { min: draft.yMin, max: draft.yMax }] satisfies AxisRange[]) {
+        if (!validAxisRange(range)) throw new Error("最小值须小于最大值");
       }
-      if (draft.logarithmic && [draft.yMin, draft.yMax].some(value => value !== undefined && value <= 0)) {
+      if (settings.logarithmic && [draft.yMin, draft.yMax].some(value => value !== undefined && value <= 0)) {
         throw new Error("对数纵轴范围必须大于零");
       }
       if ((draft.metrics?.length ?? 0) > 12) throw new Error("最多选择 12 项指标");
-      onApply({ ...edited, options: { ...draft, expression: draft.expression?.trim() || undefined } });
+      const boundAxis = draft.xMin === undefined && draft.xMax === undefined ? undefined : savedRangeAxis;
+      onApply({ ...edited, options: { ...draft, xRangeAxis: boundAxis, expression: draft.expression?.trim() || undefined } });
     } catch (cause) { setError((cause as Error).message); }
   }
   return (
@@ -197,10 +286,13 @@ export function SettingsDialog({ panel, runs, defaults, metrics, onClose, onAppl
             {tab === "数据" && <>
               <label>图表标题<input value={draft.title ?? ""} placeholder={panel.metric} maxLength={160} onChange={event => update("title", event.target.value)} /></label>
               <fieldset className="settings-axis"><legend>横轴</legend>
-                <select aria-label="横轴数据" value={settings.axis} onChange={event => update("axis", event.target.value as ChartSettings["axis"])}>
-                  <option value="globalStep">Step</option><option value="timestamp">实际时间（毫秒）</option>
-                </select>
-                <div className="field-pair">{numberField("横轴最小值", "xMin")}{numberField("横轴最大值", "xMax")}</div>
+                <AxisPicker axis={draft.axis} field={draft.axisField} metrics={axisMetrics} label="横轴数据" inherited={defaults}
+                  onChange={(axis, axisField) => {
+                    setError("");
+                    setDraft(current => ({ ...current, axis, axisField, xRangeAxis: savedRangeAxis }));
+                  }} />
+                {(draft.axis !== "field" || draft.axisField) &&
+                  <div className="field-pair">{numberField("横轴最小值", "xMin")}{numberField("横轴最大值", "xMax")}</div>}
                 <label>横轴标签<input value={draft.xLabel ?? ""} maxLength={80} onChange={event => update("xLabel", event.target.value)} /></label>
               </fieldset>
               <fieldset className="settings-axis"><legend>纵轴</legend>

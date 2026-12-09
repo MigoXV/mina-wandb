@@ -6,10 +6,11 @@ import { sameProject, watchLive } from "./live";
 import { runColor } from "./charts/colors";
 import { VisualIcon } from "./charts/icon";
 import { WorkspaceMark } from "./charts/logo";
-import { navigate, projectDirectoryHref, projectHref, projectScope as scopeFromQuery, runHref, runTabs, type RunTab } from "./navigation";
+import { navigate, projectDirectoryHref, projectHref, projectScope as scopeFromQuery, projectView, runHref, runTabs, type RunTab } from "./navigation";
 import { tryCopy } from "./report-data";
 import { ShareLink } from "./reports";
 import { RunCharts } from "./run-charts";
+import { runStateLabels } from "./run-fields";
 import { RunMenu } from "./run-menu";
 import { RunLogs } from "./run-logs";
 import { RunVisualSample } from "./run-visual-card";
@@ -17,7 +18,6 @@ import type { VisualCatalog } from "./run-visual-data";
 import { WorkspaceLink } from "./workspace-link";
 import "./run-detail.css";
 
-const stateLabels = { registered: "等待指标", receiving: "接收中", finished: "已完成", failed: "已失败" };
 const configLabels: Record<string, string> = {
   batch: "Batch size", batch_size: "Batch size", device: "设备", epochs: "Epochs", imgsz: "输入尺寸",
   max_epochs: "Max Epochs", max_steps: "Max Steps", optimizer: "优化器",
@@ -39,7 +39,7 @@ function RunModels({ run, visuals }: { run: string; visuals: VisualCatalog }) {
 function RunOverview({ run }: { run: RunDetailRecord }) {
   return <div className="run-overview">
     <dl>
-      <dt>状态</dt><dd>{stateLabels[run.state]}</dd>
+      <dt>状态</dt><dd>{runStateLabels[run.state]}</dd>
       <dt>登记时间</dt><dd><time dateTime={run.created_at}>{dateFormat.format(new Date(run.created_at))}</time></dd>
       <dt>Run ID</dt><dd>{run.id}</dd>
       <dt>Project</dt><dd><WorkspaceLink href={projectHref(run)}>{run.entity}/{run.project}</WorkspaceLink></dd>
@@ -114,7 +114,8 @@ export function RunDetail({ id, tab, workspaceHref, origin, workspaceControl, pr
   const runProject = run ?? projectScope;
   const backHref = origin?.startsWith("/?") && scopeFromQuery(new URLSearchParams(origin.slice(2)))
     ? origin
-    : run ? projectHref(run) : workspaceHref || projectDirectoryHref;
+    : workspaceHref || (run ? projectHref(run) : projectDirectoryHref);
+  const backLabel = projectView(new URL(backHref, location.origin).searchParams) === "comparison" ? "返回运行对比" : "返回工作台";
   const copyRun = <button onClick={async () => {
     const url = workspacePermalink(runHref(id, workspaceHref, tab));
     if (await tryCopy(url)) setCopied(true);
@@ -132,12 +133,12 @@ export function RunDetail({ id, tab, workspaceHref, origin, workspaceControl, pr
         origin={origin} replace>{label}</WorkspaceLink>)}
   </nav>;
   const title = <div className="run-detail-title">
-    <WorkspaceLink className="icon-button run-back" href={backHref} back aria-label="返回工作台" title="返回工作台">
+    <WorkspaceLink className="icon-button run-back" href={backHref} back aria-label={backLabel} title={backLabel}>
       <VisualIcon name="back" />
     </WorkspaceLink>
     <span className="run-dot" aria-hidden="true" style={{ color: runColor(id) }} />
     <h2 title={run?.name}>{run?.name ?? id}</h2>
-    {run && <span className="status-chip" data-state={run.state}>{stateLabels[run.state]}</span>}
+    {run && <span className="status-chip" data-state={run.state}>{runStateLabels[run.state]}</span>}
     <div className="run-title-actions">
       {run && <button type="button" className="icon-button" aria-label="图表设置" title="图表设置"
         onClick={() => setChartSettingsOpen(true)}><VisualIcon name="settings" /></button>}

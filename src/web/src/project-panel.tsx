@@ -4,7 +4,7 @@ import { ChartCard, type PanelAction } from "./charts/card";
 import type { RawSeries } from "./charts/data";
 import type { PanelGrip } from "./charts/heading";
 import { VisualIcon } from "./charts/icon";
-import { panelTitle, type ChartSettings, type VisualPanel } from "./charts/model";
+import { panelTitle, type ChartDefaults, type VisualPanel } from "./charts/model";
 import { runHref } from "./navigation";
 import { RunMenu } from "./run-menu";
 import { RunVisualSample, VisualSourceAction, type VisualBrowse } from "./run-visual-card";
@@ -12,7 +12,7 @@ import { VisualComparison } from "./visual-comparison";
 
 export function ProjectPanel({ panel, runs, sources, defaults, fullscreen, workspaceHref, origin, browsing,
   onBrowse, onSample, onAction, onError, focusedRuns, onFocusRun, grip, dropEdge }: {
-  panel: VisualPanel; runs: Run[]; sources: VisualSource[]; defaults: ChartSettings; fullscreen?: boolean;
+  panel: VisualPanel; runs: Run[]; sources: VisualSource[]; defaults: ChartDefaults; fullscreen?: boolean;
   workspaceHref: string; origin: string; browsing: Map<string, VisualBrowse>;
   onBrowse: (source: string, browse: VisualBrowse) => void;
   onSample: (source: string, offset?: number) => void;

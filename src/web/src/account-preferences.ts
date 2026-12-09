@@ -10,7 +10,7 @@ export const isRunPreference = (key: string) => /^run-(layout|filter|sections)\/
 
 export function isLayoutKey(key: string) {
   return (
-    /^(?:panels|hidden-panels|section-order|panel-order|axis|smoothing|smoothing-method|metric-search|run-search|collapsed-groups)\/projects\//.test(
+    /^(?:panels|hidden-panels|section-order|panel-order|axis|axis-field|axis-ranges|smoothing|smoothing-method|metric-search|run-search|collapsed-groups)\/projects\//.test(
       key,
     ) || isRunPreference(key)
   );

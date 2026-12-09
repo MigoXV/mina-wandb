@@ -1,19 +1,15 @@
 import { useCallback, useContext, useSyncExternalStore } from "react";
 import { TaskPreferences } from "./account-preferences";
 import type { ProjectKey } from "./api";
+import { isChartRangeKey, validAxisRange, type AxisRange, type ProjectChartRanges } from "./charts/model";
 import { smoothingSettings, type Smoothing } from "./charts/smoothing";
 import { projectPath } from "./navigation";
 
 const changes = new EventTarget();
 const currentSettings = new Map<string, string>();
 
-export function useProjectSmoothing(project: ProjectKey) {
-  const account = useContext(TaskPreferences);
-  const useAccount = !!account;
-  const path = projectPath(project);
-  const valueKey = "smoothing" + path;
-  const methodKey = "smoothing-method" + path;
-  const storageKey = "mina-wandb:" + valueKey;
+function useProjectChartStorage(key: string, useAccount: boolean) {
+  const storageKey = "mina-wandb:" + key;
   const subscribe = useCallback((notify: () => void) => {
     function sync(event: StorageEvent) {
       if (event.key !== storageKey && event.key !== null) return;
@@ -36,6 +32,22 @@ export function useProjectSmoothing(project: ProjectKey) {
   let local: unknown;
   try { local = stored === null ? null : JSON.parse(stored); }
   catch { local = null; }
+  function write(next: unknown) {
+    const serialized = JSON.stringify(next);
+    currentSettings.set(storageKey, serialized);
+    try { localStorage.setItem(storageKey, serialized); }
+    catch { /* The live project setting is still available in this session. */ }
+    changes.dispatchEvent(new Event(storageKey));
+  }
+  return [local, write] as const;
+}
+
+export function useProjectSmoothing(project: ProjectKey) {
+  const account = useContext(TaskPreferences);
+  const path = projectPath(project);
+  const valueKey = "smoothing" + path;
+  const methodKey = "smoothing-method" + path;
+  const [local, write] = useProjectChartStorage(valueKey, !!account);
   const saved = local && typeof local === "object" ? local as Partial<Smoothing> : null;
   const settings = account
     ? smoothingSettings(account.values[valueKey], account.values[methodKey])
@@ -45,11 +57,27 @@ export function useProjectSmoothing(project: ProjectKey) {
       account.change(previous => ({ ...previous, [valueKey]: next.smoothing, [methodKey]: next.smoothingMethod }));
       return;
     }
-    const serialized = JSON.stringify(next);
-    currentSettings.set(storageKey, serialized);
-    try { localStorage.setItem(storageKey, serialized); }
-    catch { /* The live project setting is still available in this session. */ }
-    changes.dispatchEvent(new Event(storageKey));
+    write(next);
   }
   return [settings, setSettings] as const;
+}
+
+export function useProjectChartRanges(project: ProjectKey) {
+  const account = useContext(TaskPreferences);
+  const key = "axis-ranges" + projectPath(project);
+  const [local, write] = useProjectChartStorage(key, !!account);
+  const stored = account ? account.values[key] : local;
+  const ranges: ProjectChartRanges = {};
+  if (stored && typeof stored === "object") {
+    for (const [axis, value] of Object.entries(stored)) {
+      if (!isChartRangeKey(axis)) continue;
+      if (!value || typeof value !== "object") continue;
+      const { min, max } = value as AxisRange;
+      if (validAxisRange({ min, max })) ranges[axis] = { min, max };
+    }
+  }
+  return [ranges, (next: ProjectChartRanges) => {
+    if (account) account.change(previous => ({ ...previous, [key]: next }));
+    else write(next);
+  }] as const;
 }
