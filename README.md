@@ -6,7 +6,7 @@
 
 [Mina Wandb · 训练可视化](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=2-52) 收录桌面白垣和苍渊、手机工作台及运行抽屉。画板共用双主题变量和可复用组件，曲线使用 Richiamo 运行的训练数据。
 
-[几何 Logo](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=9-67)包含白垣、苍渊、单色标志和 16、24、32 px 检查稿。[面板交互设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=9-75)覆盖工具栏、全屏、设置、告警与报告。
+[几何 Logo](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=9-67)包含白垣、苍渊、单色标志和 16、24、32 px 检查稿。[面板交互设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=49-1927)覆盖卡片、拖拽、高亮、全屏和平滑设置。
 
 桌面左侧通过眼睛图标切换运行的可见性，色点对应图表中逐运行曲线的颜色。右侧搜索并查看指标。顶栏、搜索控件和运行表头固定，运行列表和指标内容各自滚动。手机以单列呈现指标，从顶栏打开同一运行列表。同一主题内两栏及抽屉共用主背景，运行区域以细线区分。白垣使用石素，苍渊使用深渊。
 
@@ -20,15 +20,35 @@ Mina 的「运行记录」通过训练曲线与运行比较按需使用同源 `/
 
 工程目录、Run 状态和训练曲线会在服务收到更新后自动同步。每个标签页共用一条 SSE 连接，断开时每 4 秒补查，重连后重新对齐数据。
 
-「图表」使用上报字段最后一个 `/` 前的完整前缀作为分区名，例如 `eval_set/validation/loss` 对应 `eval_set/validation`。标量、媒体和表格共用这条规则。没有 `/` 的字段直接使用原名。
+「图表」使用上报字段最后一个 `/` 前的完整前缀作为分区名，例如 `eval_set/validation/loss` 对应 `eval_set/validation`。根挂载点指标 `System/disk./…` 归入 `System`。没有 `/` 的字段直接使用原名。
 
 Project 工作台汇总可见 Run 上报的所有面板。相同字段的标量曲线按 Run 配色叠加，同名且同类型的媒体和表格在一张卡片内比较。步次可以逐 Run 选择，报告和面板分享会保存各 Run 的独立样本。
 
-[查看 Projects 目录设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=105-650) · [查看 Project 工作台设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=15-129) · [查看 Run 详情设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=15-175)
+[查看 Projects 目录设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=105-650) · [查看 Project 工作台设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=28-560) · [查看 Run 详情设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=28-276)
+
+## 独立版实验管理
+
+[实验管理升级 V2 设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=258-45) 使用演示数据。工程内保留概览、工作台、运行三个入口，旧链接中的 `projectView=comparison` 仍可打开运行表格。Mina 宿主使用原有接口。
+
+- 进入「运行」后，可按名称或 ID 搜索，组合筛选条件，按列分组并计算均值。按住 Shift 点击列名进行多列排序。拖动表头调整顺序，拖动右边界调整宽度。列设置支持固定和恢复默认。命名视图保存在当前浏览器，勾选和滚动位置在当前页面内按工程保留。
+- 选择运行后可批量管理标签、归档或恢复。归档仅从默认运行列表隐藏实验。勾选和导出支持最多 10,000 条指定记录，导出全部匹配项时直接使用服务端查询。CSV 保留原始数值。比较差异支持 2 至 50 条运行，可切换基线、只看差异或导出矩阵。
+- 「在工作台查看」将选择带入曲线看板。工作台搜索只定位运行，点击「仅显示匹配项」才改变绘图范围。固定控制列表顺序，眼睛控制曲线显隐，比较基线独立设置。
+- 「主指标」按工程设置优化方向、精度和百分比单位。百分比将原始值乘 100，筛选仍使用原始值。最终值取最后上报的原始点，最佳值取最小值或最大值，相同极值使用首次出现的训练步次。均值按有效数据点计算。SDK 摘要可以单独上报，与历史统计分开显示。
+- 首次启动时，服务分批回填历史统计，重启可从已提交的进度继续。训练历史与系统采样独立计数。升级前请用 SQLite 在线备份保存数据库。回退可先恢复旧服务和前端，保留新增表及升级后的训练记录。
+
+工程接口以 `/mina/api/v1/projects/{entity}/{project}` 为前缀。使用 `GET /run-fields` 查看字段类型、覆盖率和管理能力，使用 `POST /runs/query`、`/runs/compare` 和 `/runs/export` 查询、对比及导出。主指标使用 `GET/PUT /metric-settings`。批量操作使用 `POST /runs/batch`，单条运行编辑使用 `PATCH /mina/api/v1/runs/{id}/metadata`。
+
+额外可公开的标量配置字段通过服务环境变量 `MINA_WANDB_EXTRA_CONFIG` 显式指定，多个字段名用逗号分隔，仅对后续上报生效。额外字段、标签和备注不写入旧分享快照。请勿将密钥、身份凭据或私有路径作为实验元数据上传。在配置管理凭据的实例中，运行元数据、批量操作和主指标写入需提供管理凭据。运行表格的「只读」入口可在当前页面内临时验证凭据。请使用可信网络与加密连接。
+
+### 验证
+
+后端使用 `poetry run pytest -q`。前端执行 `pnpm --dir src/web lint` 和 `pnpm --dir src/web build`。执行 `pnpm --dir src/web test:e2e` 会使用临时数据库在本机 18174 端口启动测试服务，优先使用系统 Chromium，也可通过 Playwright 安装 Chromium。
 
 ## 面板、告警与报告
 
-面板右上角可创建指标阈值告警、全屏查看、打开设置或展开操作菜单。全屏保留运行列表，支持切换相邻面板及按 Escape 返回。设置实时预览数据、分组、显示和表达式。菜单支持曲线摘要、添加到报告、复制面板链接、下载 CSV／SVG／PNG、复制、移动和删除面板。CSV 包含原始数据点，SVG 和 PNG 使用当前图表设置。
+将鼠标移到面板上可显示顶部操作。拖动左上角的六点手柄可排序或跨分区移动，悬停图例可突出对应曲线。项目工作台的全屏视图保留运行列表并支持切换相邻面板，点击右上角叉号或按 Escape 退出。
+
+项目和运行详情标题栏的齿轮共享项目平滑设置。面板可在「显示」中继承、关闭或覆盖平滑，设置中会实时预览。面板菜单支持曲线摘要、告警、分享、报告和下载。CSV 包含原始数据点，SVG 和 PNG 使用当前图表设置。
 
 独立工作台的面板布局、报告草稿和阈值规则保存在当前浏览器。重新打开工作台时，告警按上报偏移补查新指标。生成的分享链接固定当时的运行、面板参数和指标数据，可用其他浏览器打开。
 

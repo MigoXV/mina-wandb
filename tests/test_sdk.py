@@ -55,6 +55,7 @@ from wandb.sdk.data_types.table import PartitionedTable
 s = wandb.Settings(api_key="0" * 40, init_timeout=5, finish_timeout=10, x_disable_stats=True,
                    x_disable_meta=True, disable_git=True, disable_code=True, console="wrap")
 r = wandb.init(entity="mina", project="project", id="test-sdk", settings=s,
+               group="group-a", job_type="train", tags=["demo"], notes="sdk note",
                config={"batch_size": 4, "epochs": 3, "imgsz": 320, "internal_path": "/secret"})
 r.define_metric("loss", step_metric="epoch_index")
 Image.new("RGB", (12, 8), "navy").save("sample.png")
@@ -108,6 +109,10 @@ r.finish()
             }}).status_code == 409
             assert httpx.post(base + "/files/mina/other-project/test-sdk/file_stream", json={}).status_code == 403
             assert head["config"] == {"batch_size": 4, "epochs": 3, "imgsz": 320}
+            records = httpx.post(base + "/mina/api/v1/projects/mina/project/runs/query", json={}).raise_for_status().json()
+            record = records["items"][0]
+            assert (record["run_group"], record["job_type"], record["tags"], record["notes"]) == (
+                "group-a", "train", ["demo"], "sdk note")
             catalog = httpx.get(base + "/mina/api/v1/runs/test-sdk/visuals").raise_for_status().json()
             kinds = {item["key"]: item["kind"] for item in catalog["items"]}
             assert kinds.items() >= {"caption": "text", "audio": "audio", "pictures": "image",

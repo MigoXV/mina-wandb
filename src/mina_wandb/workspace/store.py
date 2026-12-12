@@ -18,6 +18,7 @@ from mina_wandb.workspace.media import (
 )
 
 from mina_wandb.workspace.records import countable, finite, parse_record, scalars
+from mina_wandb.workspace.statistics import append_stats, system_offset
 
 
 def now():
@@ -42,7 +43,7 @@ class Store:
                                                    for entity, project in projects], "deleted": deleted})
 
     def notify_run_changed(self, run, *, registered=False, list_changed=False, series_changed=False,
-                     visuals_changed=False, logs_changed=False, axes_changed=False):
+                     visuals_changed=False, logs_changed=False, axes_changed=False, deleted=False):
         if self.publish is not None:
             event = {"id": run["id"], "entity": run["entity"], "project": run["project"],
                      "registered": registered, "listChanged": list_changed, "seriesChanged": series_changed}
@@ -52,6 +53,8 @@ class Store:
                 event["logsChanged"] = True
             if axes_changed:
                 event["axesChanged"] = True
+            if deleted:
+                event["deleted"] = True
             self.publish("run", event)
 
     def register(self, run_id, entity, project, name):
@@ -95,7 +98,7 @@ class Store:
             query = query.where(runs.c.entity == entity)
         if search:
             query = query.where(or_(func.instr(func.lower(runs.c.name), func.lower(search)) > 0,
-                                    func.instr(runs.c.id, search) > 0))
+                                    func.instr(func.lower(runs.c.id), func.lower(search)) > 0))
         if after is not None:
             cursor = runs.alias("cursor_run")
             anchor = select(cursor.c.created_at, cursor.c.id).where(cursor.c.id == after).scalar_subquery()
@@ -228,6 +231,17 @@ class Store:
                 db.execute(delete(projects).where(projects.c.entity == entity, projects.c.project == project))
         self._projects_changed(project_keys, deleted=True)
 
+    def delete_run(self, run_id):
+        with self.connection(immediate=True) as db:
+            run = self._run_row(db, run_id)
+            if run is None:
+                raise NotFound("运行不存在")
+            for table in (history, points):
+                db.execute(delete(table).where(table.c.run_id == run_id))
+            db.execute(delete(runs).where(runs.c.id == run_id))
+        self._projects_changed([(run["entity"], run["project"])])
+        self.notify_run_changed(run, list_changed=True, deleted=True)
+
     def activate(self, run_id, name, config=None):
         with self.connection(immediate=True) as db:
             current = self._run_row(db, run_id)
@@ -262,7 +276,11 @@ class Store:
             run = self._run_row(db, run_id)
             if run is None:
                 raise Conflict("运行不存在")
-            if rows and offset > self.next_offset(db, run_id):
+            first = self.next_offset(db, run_id) if rows or system[1] else 0
+            sys_first = system_offset(db, run_id) if rows or system[1] else 0
+            sys_end, late = sys_first, False
+            batch = []
+            if rows and offset > first:
                 raise Conflict("Gap in history file offsets")
             for index, line in enumerate(rows, offset):
                 previous = db.scalar(select(history.c.line).where(
@@ -280,6 +298,7 @@ class Store:
                 values = scalars(event)
                 if values:
                     series_changed = True
+                    batch.extend((k, v, step) for k, v in values.items())
                     db.execute(insert(points), [
                         {"run_id": run_id, "metric": key, "offset": index, "step": step,
                          "timestamp": timestamp, "value": value}
@@ -308,6 +327,8 @@ class Store:
                 row = insert(run_system).values(run_id=run_id, offset=index, line=line).prefix_with("OR IGNORE")
                 if not db.execute(row).rowcount:
                     continue
+                sys_end = max(sys_end, index+1)
+                late |= index < sys_first
                 system_event = parse_record(line)
                 timestamp = system_event.get("_timestamp")
                 timestamp = timestamp if finite(timestamp) else None
@@ -316,6 +337,8 @@ class Store:
                         run_id=run_id, metric=metric, offset=index, step=index, timestamp=timestamp, value=value,
                     ).prefix_with("OR IGNORE"))
                     series_changed = bool(added.rowcount) or series_changed
+                    if added.rowcount:
+                        batch.append((metric, value, index))
             if summary is not None:
                 for key, kind, value in display_values(summary):
                     sample_key = (visual_samples.c.run_id == run_id, visual_samples.c.key == key)
@@ -338,6 +361,16 @@ class Store:
             if summary_changed:
                 db.execute(update(runs).where(runs.c.id == run_id).values(summary=json.dumps(summary)))
             state_changed = complete and run["state"] in ("receiving", "registered")
+            added = (rows and offset + len(rows) > first) or sys_end != sys_first or late
+            if added:
+                end = max(first, offset + len(rows)) if rows else first
+                append_stats(db, run_id, batch, first, end, sys_first, sys_end, late)
+            if added or state_changed or summary_changed or visuals_changed or logs_changed:
+                reported = now()
+                db.exec_driver_sql("""
+                    INSERT INTO run_annotations(run_id,reported_at,updated_at) VALUES (?,?,?)
+                    ON CONFLICT(run_id) DO UPDATE SET reported_at=excluded.reported_at,updated_at=excluded.updated_at
+                """, (run_id, reported, reported))
             if state_changed:
                 state = "finished" if exitcode == 0 else "failed"
                 db.execute(update(runs).where(runs.c.id == run_id).values(state=state))
@@ -422,16 +455,19 @@ class Store:
             ))
 
     def visual_catalog(self, run_id):
+        with self.connection() as db:
+            return self._visual_catalog(db, run_id)
+
+    @staticmethod
+    def _visual_catalog(db, run_id):
         query = select(
             visual_samples.c.key, visual_samples.c.kind, func.count().label("samples"),
             func.max(visual_samples.c.step).label("latest_step"),
         ).where(visual_samples.c.run_id == run_id).group_by(
             visual_samples.c.key, visual_samples.c.kind,
         ).order_by(visual_samples.c.key, visual_samples.c.kind)
-        with self.connection() as db:
-            rows = db.execute(query).mappings().all()
-            settings = read_visual_settings(db, run_id)
-        return {"items": [dict(row) for row in rows], "settings": settings}
+        rows = db.execute(query).mappings()
+        return {"items": [dict(row) for row in rows], "settings": read_visual_settings(db, run_id)}
 
     def visual_samples(self, run_id, key, cursor, limit, kind=None):
         query = select(visual_samples.c.offset, visual_samples.c.step, visual_samples.c.kind, visual_samples.c.value).where(
@@ -474,26 +510,56 @@ class Store:
             return [dict(row) for row in db.execute(query).mappings()]
 
     def series(self, run_id, metric, start, end, cursor, limit):
+        with self.connection() as db:
+            return self._series(db, run_id, metric, start, end, cursor, limit, read_visual_settings(db, run_id))
+
+    @staticmethod
+    def _series(db, run_id, metric, start, end, cursor, limit, settings):
         query = point_values(run_id).where(points.c.metric == metric, points.c.offset > cursor)
         if start is not None:
             query = query.where(points.c.step >= start)
         if end is not None:
             query = query.where(points.c.step <= end)
-        with self.connection() as db:
-            definition = read_visual_settings(db, run_id).get("metrics", {}).get(metric)
-            step_metric = definition.get("stepMetric") if definition else None
-            rows = db.execute(query.order_by(points.c.offset).limit(limit + 1)).mappings().all()
-            items = [dict(row) for row in rows[:limit]]
-            if step_metric and items:
-                source = read_point_history(db, run_id, items[0]["offset"], items[-1]["offset"])
-                for item in items:
-                    value = source.get(item["offset"], {}).get(step_metric)
-                    if finite(value):
-                        item["sdk_step"] = value
+        definition = settings.get("metrics", {}).get(metric)
+        step_metric = definition.get("stepMetric") if definition else None
+        rows = db.execute(query.order_by(points.c.offset).limit(limit + 1)).mappings().all()
+        items = [dict(row) for row in rows[:limit]]
+        if step_metric and items:
+            source = read_point_history(db, run_id, items[0]["offset"], items[-1]["offset"])
+            for item in items:
+                value = source.get(item["offset"], {}).get(step_metric)
+                if finite(value):
+                    item["sdk_step"] = value
         return {
             "items": items,
             "next_cursor": rows[limit - 1]["offset"] if len(rows) > limit else None,
         }
+
+    @staticmethod
+    def _workspace_runs(db, entity, project, ids):
+        query = select(runs).where(runs.c.entity == entity, runs.c.project == project, runs.c.id.in_(ids))
+        return {row["id"]: row for row in db.execute(query).mappings()}
+
+    def workspace_catalog(self, entity, project, ids):
+        with self.connection() as db:
+            rows = self._workspace_runs(db, entity, project, ids)
+            return [
+                {"run": self.run_dict(rows[run_id]),
+                 "metrics": list(db.scalars(select(points.c.metric).where(points.c.run_id == run_id)
+                                            .distinct().order_by(points.c.metric))),
+                 "visuals": self._visual_catalog(db, run_id)}
+                for run_id in ids if run_id in rows
+            ]
+
+    def workspace_series(self, entity, project, queries):
+        with self.connection() as db:
+            rows = self._workspace_runs(db, entity, project, {run_id for run_id, _, _ in queries})
+            settings = {run_id: read_visual_settings(db, run_id) for run_id in rows}
+            return [
+                self._series(db, run_id, metric, None, None, cursor, 2000, settings[run_id])
+                if run_id in rows else None
+                for run_id, metric, cursor in queries
+            ]
 
 
 def stream_offset(db, table, run_id):

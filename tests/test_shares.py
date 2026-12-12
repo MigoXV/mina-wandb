@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 
 from mina_wandb.commands.server import create_app
@@ -84,7 +85,8 @@ def test_share_freezes_each_visual_source_using_its_run_key_and_offset(tmp_path)
             assert server.get(share + "/visual-asset", params=params).raise_for_status().json()["data"] == [[score]]
 
 
-def test_native_share_keeps_raw_epoch_and_chart_settings(tmp_path):
+@pytest.mark.parametrize("axis", [{"axis": "epoch"}, {"axis": "field", "axisField": "train/epoch", "xMin": 1, "xMax": 5}])
+def test_native_share_keeps_raw_epoch_and_chart_settings(tmp_path, axis):
     with TestClient(create_app(tmp_path / "native.sqlite3", "s" * 32, "a" * 32, dist=None)) as server:
         receipt = server.post(
             "/mina/api/v1/runs",
@@ -98,7 +100,7 @@ def test_native_share_keeps_raw_epoch_and_chart_settings(tmp_path):
                 json.dumps({"train/loss": 0.5, "train/epoch": 3}),
             ]}}},
         ).raise_for_status()
-        options = {"axis": "epoch", "aggregate": "median", "smoothing": 0.6, "smoothingMethod": "gaussian", "interval": "extent"}
+        options = {**axis, "aggregate": "median", "smoothing": 0.6, "smoothingMethod": "gaussian", "interval": "extent"}
         share = server.post("/mina/api/v1/shares", json={
             "kind": "panel", "title": "Native chart", "runs": ["native-run"],
             "panels": [{"id": "loss", "metric": "train/loss", "sources": ["train/loss"],

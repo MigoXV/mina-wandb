@@ -56,3 +56,17 @@ class ProjectSummary(BaseModel):
 
 class ProjectDeletion(BaseModel):
     projects: list[ProjectReference] = Field(min_length=1, max_length=1000)
+
+
+class WorkspaceCatalogRequest(BaseModel):
+    runs: list[ProjectKey] = Field(min_length=1, max_length=24)
+
+
+class WorkspaceSeriesQuery(BaseModel):
+    run_id: ProjectKey
+    metric: str = Field(min_length=1, max_length=200)
+    cursor: int = Field(default=-1, ge=-1, le=2**53-1)
+
+
+class WorkspaceSeriesRequest(BaseModel):
+    series: list[WorkspaceSeriesQuery] = Field(min_length=1, max_length=16)

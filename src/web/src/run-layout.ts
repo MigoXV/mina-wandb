@@ -1,13 +1,15 @@
 import { defaultSettings, panelTitle, type ChartSettings, type VisualPanel } from "./charts/model";
 import { reportedMetrics, reportedVisual, reportedVisualGroup, withReportedGroup } from "./chart-catalog";
-import { defaultPanel, panelGroup } from "./workspace-state";
+import { defaultPanel, orderSectionGroups, panelGroup } from "./workspace-state";
 import type { VisualCatalog } from "./run-visual-data";
+import { orderPanels, type PanelOrder } from "./panel-reorder";
 
 export type RunSection = { id: string; title: string; pinned?: boolean; columns?: number; sort?: boolean; hidden?: boolean };
 export type RunLayout = {
   reportedPrefixes?: true;
   sections: RunSection[];
   order: string[];
+  panelOrder?: PanelOrder;
   panels: VisualPanel[];
   hidden: string[];
   defaults: ChartSettings;
@@ -77,11 +79,11 @@ export function runSections(metrics: string[], visuals: VisualCatalog, layout: R
     group.push(panel);
     members.set(panel.group, group);
   }
-  const order = [...new Set([...layout.order, ...sections.keys()])];
+  const order = orderSectionGroups(layout.order, [...sections.keys()], sectionPrefix);
   return order.flatMap(id => {
     const section = sections.get(id);
     if (!section || section.hidden) return [];
-    const panels = members.get(id) ?? [];
+    const panels = orderPanels(members.get(id) ?? [], layout.panelOrder?.[id]);
     if (id.startsWith(sectionPrefix) && !reported.has(id) && !panels.length) return [];
     if (section.sort) panels.sort((a, b) => panelTitle(a).localeCompare(panelTitle(b)));
     return [{ ...section, panels }];

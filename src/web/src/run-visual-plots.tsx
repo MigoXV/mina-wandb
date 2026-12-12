@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZIndexLayer } from "recharts";
 import { runColor } from "./charts/colors";
 import { barHoverCursor, lineStrokeWidth } from "./charts/appearance";
+import { NearestCurveMarker } from "./charts/nearest-curve-marker";
 import { asObject, number, type TableData, type VisualDefinition } from "./run-visual-data";
 
 export function Histogram({ value }: { value: unknown }) {
@@ -124,8 +125,11 @@ export function TableChart({ table, definition }: { table: TableData; definition
       : <LineChart data={projected}>{common}{names.some(Boolean) && <Legend />}{names.map((name, index) => {
         const dataKey = "line-" + index;
         const singlePoint = projected.filter(row => typeof row[dataKey] === "number").length === 1;
-        return <Line key={name} name={name || table.columns[yIndex]} dataKey={dataKey} dot={singlePoint} connectNulls
+        return <Line key={name} name={name || table.columns[yIndex]} dataKey={dataKey} dot={singlePoint} activeDot={false} connectNulls
           stroke={runColor(name)} strokeWidth={lineStrokeWidth} isAnimationActive={false} />;
-      })}</LineChart>}
+      })}<ZIndexLayer zIndex={100}>
+        <NearestCurveMarker rows={projected} xKey="x" curves={names.map((name, index) =>
+          ({ key: "line-" + index, color: runColor(name) }))} />
+      </ZIndexLayer></LineChart>}
   </ResponsiveContainer></div>;
 }

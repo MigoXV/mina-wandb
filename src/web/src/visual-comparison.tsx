@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { isMediaKind } from "./chart-catalog";
 import { runColor } from "./charts/colors";
+import { PanelHeading, type PanelGrip } from "./charts/heading";
 import { VisualIcon } from "./charts/icon";
 import { VisualSourceAction, VisualSourceScope } from "./run-visual-card";
 import type { VisualDefinition, VisualKind } from "./run-visual-data";
@@ -12,9 +13,10 @@ type ComparisonEntry = { id: string; name: string; href?: string; origin?: strin
 
 const mediaPreviews = new Set<VisualKind>(["image", "video", "audio", "html", "object3d", "molecule", "bokeh", "plotly"]);
 
-export function VisualComparison({ title, items, panelId, actions, fullscreen, kind, selectedRun, onSelectRun }: {
+export function VisualComparison({ title, items, panelId, actions, fullscreen, kind, selectedRun, onSelectRun, grip, dropEdge }: {
   title: string; items: ComparisonEntry[]; panelId: string; actions?: ReactNode; fullscreen?: boolean; kind: VisualKind;
   selectedRun?: string; onSelectRun?: (id: string) => void;
+  grip?: PanelGrip; dropEdge?: "before" | "after";
 }) {
   const [page, setPage] = useState(0);
   const [columns, setColumns] = useState(1);
@@ -78,8 +80,8 @@ export function VisualComparison({ title, items, panelId, actions, fullscreen, k
     <VisualPlotRegistry.Provider value={canCompare ? register : undefined}>
       <article ref={host} className={"run-visual-card project-visual-panel" + (media ? " media-panel" : "") +
         (images ? " image-panel" : "") + (fullscreen ? " project-visual-full" : "") + (canCompare ? " compared-visual" : "")}
-      data-panel-id={panelId} data-has-plot={!!currentRuns.length || undefined}>
-        <header><h3 title={title}>{title}</h3>{nav}{actions ?? <VisualSourceAction menuLabel={`更多操作 ${title}`} />}</header>
+      data-panel-id={panelId} data-panel-card={grip ? panelId : undefined} data-panel-drop={dropEdge} data-has-plot={!!currentRuns.length || undefined}>
+        <PanelHeading title={title} grip={grip} actions={actions ?? <VisualSourceAction menuLabel={`更多操作 ${title}`} />}>{nav}</PanelHeading>
         {oneRun && items.length > 1 && <div className="visual-run-toolbar">
           <label className="visual-run-select">运行
             <span className="run-dot" aria-hidden="true" style={{ color: runColor(active.id) }} />

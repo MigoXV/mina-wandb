@@ -1,3 +1,5 @@
+import { smoothSegment, smoothingSettings, type Smoothing } from "./charts/smoothing";
+
 export type MetricEvent = {
   sequence?: number;
   stage?: string;
@@ -162,7 +164,7 @@ export function learningRateSeries(events: MetricEvent[]): MetricSeries[] {
 
 export function metricChart(
   series: MetricSeries[],
-  options: { axis?: MetricAxis; smoothing?: number } = {},
+  options: Partial<Smoothing> & { axis?: MetricAxis } = {},
 ) {
   const automatic = series.some((item) =>
     item.points.some((point) => point.globalStep !== null),
@@ -171,20 +173,34 @@ export function metricChart(
     : "optimizerStep";
   const axis =
     !options.axis || options.axis === "auto" ? automatic : options.axis;
-  const weight =
-    typeof options.smoothing === "number" &&
-    Number.isFinite(options.smoothing) &&
-    options.smoothing >= 0 &&
-    options.smoothing <= 1
-      ? options.smoothing
-      : 0;
+  const smoothing = smoothingSettings(options.smoothing, options.smoothingMethod);
   const rows = new Map<number, Record<string, number>>();
   const lines: { key: string; series: MetricSeries; count: number }[] = [];
   let missingCoordinates = 0;
   for (const [index, item] of series.entries()) {
     let segment = 0;
-    let activeKey = "";
-    let smoothed: number | null = null;
+    let steps: number[] = [];
+    let values: number[] = [];
+    let epochs: (number | null)[] = [];
+    function flush() {
+      if (!steps.length) return;
+      const key = `series_${index}_${segment++}`;
+      const smoothed = smoothSegment(values, steps, smoothing);
+      let count = 0;
+      steps.forEach((step, i) => {
+        const row = rows.get(step) ?? { step };
+        if (row[key] === undefined) count++;
+        row[key] = smoothed[i];
+        if (smoothing.smoothing) row[`${key}_raw`] = values[i];
+        const epoch = epochs[i];
+        if (epoch !== null) row[`${key}_epoch`] = epoch + 1;
+        rows.set(step, row);
+      });
+      lines.push({ key, series: item, count });
+      steps = [];
+      values = [];
+      epochs = [];
+    }
     for (const point of item.points) {
       const step =
         axis === "relativeTime"
@@ -200,32 +216,19 @@ export function metricChart(
             : point[axis];
       if (step == null || !Number.isFinite(step)) {
         missingCoordinates++;
-        activeKey = "";
-        smoothed = null;
+        flush();
         continue;
       }
-      if (point.value === null) {
+      if (point.value === null || !Number.isFinite(point.value)) {
         // Explicit unknown/non-finite values break a line. Unsampled Steps do not.
-        activeKey = "";
-        smoothed = null;
+        flush();
         continue;
       }
-      if (!activeKey) {
-        activeKey = `series_${index}_${segment++}`;
-        lines.push({ key: activeKey, series: item, count: 0 });
-      }
-      if (!rows.has(step)) rows.set(step, { step });
-      const row = rows.get(step)!;
-      const additionalPoint = row[activeKey] === undefined;
-      smoothed =
-        smoothed === null
-          ? point.value
-          : weight * smoothed + (1 - weight) * point.value;
-      row[activeKey] = smoothed;
-      if (weight) row[`${activeKey}_raw`] = point.value;
-      if (additionalPoint) lines.at(-1)!.count++;
-      if (point.epoch !== null) row[`${activeKey}_epoch`] = point.epoch + 1;
+      steps.push(step);
+      values.push(point.value);
+      epochs.push(point.epoch);
     }
+    flush();
   }
   return {
     axisLabel: {

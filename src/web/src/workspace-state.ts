@@ -1,8 +1,8 @@
 import { useContext, useEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import type { ChartSettings, VisualPanel } from "./charts/model";
+import type { ChartDefaults, VisualPanel } from "./charts/model";
 import type { Point, Run } from "./api";
-import { panelSources } from "./charts/model";
+import { panelSources, resolveChartSettings } from "./charts/model";
 import type { VisualDefinition, VisualSample } from "./run-visual-data";
 
 import { TaskPreferences, isLayoutKey } from "./account-preferences";
@@ -34,8 +34,15 @@ export function usePreference<T>(name: string, initial: T, persistLocally = true
 }
 
 export function panelGroup(key: string) {
+  if (/^system\/disk\.\//i.test(key)) return "System";
   const slash = key.lastIndexOf("/");
   return slash > 0 ? key.slice(0, slash) : key;
+}
+
+export function orderSectionGroups(saved: string[], groups: string[], prefix = "") {
+  const isSystem = (group: string) => group.toLowerCase() === prefix + "system";
+  const defaults = groups.filter(group => !isSystem(group)).concat(groups.filter(isSystem));
+  return [...new Set([...saved, ...defaults])];
 }
 
 export function defaultPanel(metric: string): VisualPanel {
@@ -46,8 +53,8 @@ export function newPanelId() {
   return "panel-" + Array.from(crypto.getRandomValues(new Uint32Array(4)), word => word.toString(16)).join("-");
 }
 
-export function freezePanel(panel: VisualPanel, defaults: ChartSettings, offset?: number) {
-  const options = { ...defaults, ...panel.options };
+export function freezePanel(panel: VisualPanel, defaults: ChartDefaults, offset?: number) {
+  const options = { ...panel.options, ...resolveChartSettings(defaults, panel.options), xRangeAxis: undefined };
   if (options.title) options.title = Array.from(options.title).slice(0, 180).join("");
   return { id: panel.id, metric: panel.metric, sources: panelSources(panel), options,
     visual: panel.visual, visual_offset: panel.visual ? offset : undefined };
