@@ -18,6 +18,7 @@ from mina_wandb.workspace.media import (
 )
 
 from mina_wandb.workspace.records import countable, finite, parse_record, scalars
+from mina_wandb.workspace.statistics import append_stats, system_offset
 
 
 def now():
@@ -97,7 +98,7 @@ class Store:
             query = query.where(runs.c.entity == entity)
         if search:
             query = query.where(or_(func.instr(func.lower(runs.c.name), func.lower(search)) > 0,
-                                    func.instr(runs.c.id, search) > 0))
+                                    func.instr(func.lower(runs.c.id), func.lower(search)) > 0))
         if after is not None:
             cursor = runs.alias("cursor_run")
             anchor = select(cursor.c.created_at, cursor.c.id).where(cursor.c.id == after).scalar_subquery()
@@ -275,7 +276,11 @@ class Store:
             run = self._run_row(db, run_id)
             if run is None:
                 raise Conflict("运行不存在")
-            if rows and offset > self.next_offset(db, run_id):
+            first = self.next_offset(db, run_id) if rows or system[1] else 0
+            sys_first = system_offset(db, run_id) if rows or system[1] else 0
+            sys_end, late = sys_first, False
+            batch = []
+            if rows and offset > first:
                 raise Conflict("Gap in history file offsets")
             for index, line in enumerate(rows, offset):
                 previous = db.scalar(select(history.c.line).where(
@@ -293,6 +298,7 @@ class Store:
                 values = scalars(event)
                 if values:
                     series_changed = True
+                    batch.extend((k, v, step) for k, v in values.items())
                     db.execute(insert(points), [
                         {"run_id": run_id, "metric": key, "offset": index, "step": step,
                          "timestamp": timestamp, "value": value}
@@ -321,6 +327,8 @@ class Store:
                 row = insert(run_system).values(run_id=run_id, offset=index, line=line).prefix_with("OR IGNORE")
                 if not db.execute(row).rowcount:
                     continue
+                sys_end = max(sys_end, index+1)
+                late |= index < sys_first
                 system_event = parse_record(line)
                 timestamp = system_event.get("_timestamp")
                 timestamp = timestamp if finite(timestamp) else None
@@ -329,6 +337,8 @@ class Store:
                         run_id=run_id, metric=metric, offset=index, step=index, timestamp=timestamp, value=value,
                     ).prefix_with("OR IGNORE"))
                     series_changed = bool(added.rowcount) or series_changed
+                    if added.rowcount:
+                        batch.append((metric, value, index))
             if summary is not None:
                 for key, kind, value in display_values(summary):
                     sample_key = (visual_samples.c.run_id == run_id, visual_samples.c.key == key)
@@ -351,6 +361,16 @@ class Store:
             if summary_changed:
                 db.execute(update(runs).where(runs.c.id == run_id).values(summary=json.dumps(summary)))
             state_changed = complete and run["state"] in ("receiving", "registered")
+            added = (rows and offset + len(rows) > first) or sys_end != sys_first or late
+            if added:
+                end = max(first, offset + len(rows)) if rows else first
+                append_stats(db, run_id, batch, first, end, sys_first, sys_end, late)
+            if added or state_changed or summary_changed or visuals_changed or logs_changed:
+                reported = now()
+                db.exec_driver_sql("""
+                    INSERT INTO run_annotations(run_id,reported_at,updated_at) VALUES (?,?,?)
+                    ON CONFLICT(run_id) DO UPDATE SET reported_at=excluded.reported_at,updated_at=excluded.updated_at
+                """, (run_id, reported, reported))
             if state_changed:
                 state = "finished" if exitcode == 0 else "failed"
                 db.execute(update(runs).where(runs.c.id == run_id).values(state=state))

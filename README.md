@@ -26,6 +26,24 @@ Project 工作台汇总可见 Run 上报的所有面板。相同字段的标量�
 
 [查看 Projects 目录设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=105-650) · [查看 Project 工作台设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=28-560) · [查看 Run 详情设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=28-276)
 
+## 独立版实验管理
+
+[实验管理升级 V2 设计](https://www.figma.com/design/yhGebxKa052rVX5DffbCkv?node-id=258-45) 使用演示数据。工程内保留概览、工作台、运行三个入口，旧链接中的 `projectView=comparison` 仍可打开运行表格。Mina 宿主使用原有接口。
+
+- 进入「运行」后，可按名称或 ID 搜索，组合筛选条件，按列分组并计算均值。按住 Shift 点击列名进行多列排序。拖动表头调整顺序，拖动右边界调整宽度。列设置支持固定和恢复默认。命名视图保存在当前浏览器，勾选和滚动位置在当前页面内按工程保留。
+- 选择运行后可批量管理标签、归档或恢复。归档仅从默认运行列表隐藏实验。勾选和导出支持最多 10,000 条指定记录，导出全部匹配项时直接使用服务端查询。CSV 保留原始数值。比较差异支持 2 至 50 条运行，可切换基线、只看差异或导出矩阵。
+- 「在工作台查看」将选择带入曲线看板。工作台搜索只定位运行，点击「仅显示匹配项」才改变绘图范围。固定控制列表顺序，眼睛控制曲线显隐，比较基线独立设置。
+- 「主指标」按工程设置优化方向、精度和百分比单位。百分比将原始值乘 100，筛选仍使用原始值。最终值取最后上报的原始点，最佳值取最小值或最大值，相同极值使用首次出现的训练步次。均值按有效数据点计算。SDK 摘要可以单独上报，与历史统计分开显示。
+- 首次启动时，服务分批回填历史统计，重启可从已提交的进度继续。训练历史与系统采样独立计数。升级前请用 SQLite 在线备份保存数据库。回退可先恢复旧服务和前端，保留新增表及升级后的训练记录。
+
+工程接口以 `/mina/api/v1/projects/{entity}/{project}` 为前缀。使用 `GET /run-fields` 查看字段类型、覆盖率和管理能力，使用 `POST /runs/query`、`/runs/compare` 和 `/runs/export` 查询、对比及导出。主指标使用 `GET/PUT /metric-settings`。批量操作使用 `POST /runs/batch`，单条运行编辑使用 `PATCH /mina/api/v1/runs/{id}/metadata`。
+
+额外可公开的标量配置字段通过服务环境变量 `MINA_WANDB_EXTRA_CONFIG` 显式指定，多个字段名用逗号分隔，仅对后续上报生效。额外字段、标签和备注不写入旧分享快照。请勿将密钥、身份凭据或私有路径作为实验元数据上传。在配置管理凭据的实例中，运行元数据、批量操作和主指标写入需提供管理凭据。运行表格的「只读」入口可在当前页面内临时验证凭据。请使用可信网络与加密连接。
+
+### 验证
+
+后端使用 `poetry run pytest -q`。前端执行 `pnpm --dir src/web lint` 和 `pnpm --dir src/web build`。执行 `pnpm --dir src/web test:e2e` 会使用临时数据库在本机 18174 端口启动测试服务，优先使用系统 Chromium，也可通过 Playwright 安装 Chromium。
+
 ## 面板、告警与报告
 
 将鼠标移到面板上可显示顶部操作。拖动左上角的六点手柄可排序或跨分区移动，悬停图例可突出对应曲线。项目工作台的全屏视图保留运行列表并支持切换相邻面板，点击右上角叉号或按 Escape 退出。

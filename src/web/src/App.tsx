@@ -1,6 +1,6 @@
 import { AccountViewButton, AccountViews } from "./account-views";
 import { ProjectPermissions, type ProjectAccess } from "./project-access";
-import { embedded } from "./mount";
+import { embedded, engineBase } from "./mount";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, loadPages, type ProjectKey, type Run, type RunDetailRecord } from "./api";
 import { AlertDialog } from "./alerts";
@@ -14,12 +14,14 @@ import { WorkspaceMark } from "./charts/logo";
 import { defaultSettings, panelSources, panelTitle, type ChartDefaults, type ChartSettings, type VisualPanel } from "./charts/model";
 import { ChartDefaultsDialog, CurveAnalysis, Modal, SettingsDialog } from "./dialogs";
 import { connectLive, sameProject, watchLive } from "./live";
-import { compareHref, localHref, navigate, projectDirectoryHref, projectHref, projectPath, projectScope, projectView, runHref, runTabs, sdkRoute, useWorkspaceUrl } from "./navigation";
+import { compareHref, workspaceRunsHref, localHref, navigate, projectDirectoryHref, projectHref, projectPath, projectScope, projectView, runHref, runTabs, sdkRoute, useWorkspaceUrl } from "./navigation";
 import { ProjectDirectory, ProjectEditor } from "./projects";
 import { ProjectNavigation } from "./project-navigation";
 import { readProjectRuns, useProjectEditAccess, useProjectInfo } from "./project-data";
 import { ProjectOverview } from "./project-overview";
 import { RunComparison } from "./run-comparison";
+import { RunBrowser } from "./run-browser";
+import { matchingIds, post, type Page as ExperimentPage } from "./experiments";
 import { ReportDialog, SharedWorkspace, ShareLink } from "./reports";
 import { addToReport, makeShare, tryCopy, type ReportDraft } from "./report-data";
 import { RunMenu } from "./run-menu";
@@ -49,7 +51,9 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
   const [editingProject, setEditingProject] = useState(false);
   const [runs, setRuns] = useState<Run[]>([]);
   const [pinnedIds, setPinnedIds] = usePreference<string[]>("pinned-runs" + projectResource, []);
-  const [pinnedRuns, setPinnedRuns] = useState<RunDetailRecord[]>([]);
+  const [pinnedRuns, setPinnedRuns] = useState<Run[]>([]);
+  const [matches, setMatches] = useState<string[]>();
+  const [restoreSelection, setRestoreSelection] = useState("");
   const [deletingRun, setDeletingRun] = useState<string>();
   const [allRunIds, setAllRunIds] = useState<string[]>([]);
   const explicitSelection = url.searchParams.has("run") || url.searchParams.get("selection") === "custom";
@@ -138,6 +142,10 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
       const requested = depth;
       try {
         const page = await loadPages(cursor => readProjectRuns(signal, entity, projectKey, runSearch, cursor), requested);
+        if (!engineBase && runSearch.trim()) {
+          const match = await matchingIds(projectResource, { search: runSearch.trim(), archive: "all" }, signal);
+          if (!signal.aborted) setMatches(match);
+        }
         if (!signal.aborted) { setRuns(page.items); setCursor(page.next_cursor); setRunListError(""); }
       } catch (err) {
         if (signal.aborted) return;
@@ -155,7 +163,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
       live.refresh();
     };
     return () => { live.close(); controller.abort(); loadMoreRuns.current = null; };
-  }, [runSearch, entity, projectKey]);
+  }, [runSearch, entity, projectKey, projectResource]);
 
   useEffect(() => {
     if (explicitSelection) return;
@@ -163,7 +171,10 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     const { signal } = controller;
     const live = watchLive(async () => {
       try {
-        const page = await loadPages(cursor => readProjectRuns(signal, entity, projectKey, "", cursor), Infinity);
+        const page = engineBase
+          ? await loadPages(cursor => readProjectRuns(signal, entity, projectKey, "", cursor), Infinity)
+          : await loadPages(cursor => post<{ items: { id: string }[]; next_cursor: string | null }>(
+            projectResource + "/runs/query", { ids_only: true, archive: "all", cursor, limit: 10000 }, signal), Infinity);
         if (!signal.aborted) {
           setAllRunIds([...new Set(page.items.map(run => run.id))]);
           setSelectionError("");
@@ -176,15 +187,38 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     }, event => event.kind === "run" ? (event.registered || event.deleted === true) && inProject(event, entity, projectKey) :
       event.deleted && event.projects.some(item => inProject(item, entity, projectKey)));
     return () => { live.close(); controller.abort(); };
-  }, [entity, projectKey, explicitSelection]);
+  }, [entity, projectKey, explicitSelection, projectResource]);
 
-  const pinnedSelection = JSON.stringify(pinnedIds);
+  const priority = !engineBase && explicitSelection ? [...new Set([...pinnedIds, ...selectedIds.slice(0, 50)])] : pinnedIds;
+  const pinnedSelection = JSON.stringify(priority);
   useEffect(() => {
     const ids: string[] = JSON.parse(pinnedSelection);
     if (!ids.length) return;
     const controller = new AbortController();
     const { signal } = controller;
     const live = watchLive(async () => {
+      if (!engineBase) {
+        try {
+          const records = await loadPages(cursor => post<ExperimentPage>(projectResource + "/runs/query",
+            { ids, archive: "all", limit: 100, cursor }, signal), Infinity);
+          if (signal.aborted) return;
+          setPinnedRuns(records.items.map(row => ({ ...row, project: projectKey, entity })));
+          const valid = new Set(records.items.map(row => row.id));
+          const target = new URL(location.href);
+          const selected = target.searchParams.getAll("run");
+          if (selected.some(id => ids.includes(id) && !valid.has(id))) {
+            target.searchParams.delete("run");
+            target.searchParams.set("selection", "custom");
+            selected.filter(id => !ids.includes(id) || valid.has(id)).forEach(id => target.searchParams.append("run", id));
+            setFeedback("已从绘图范围移除不存在的运行");
+            navigate(localHref(target), { replace: true });
+          }
+          return;
+        } catch (cause) {
+          if (!signal.aborted) setRunListError((cause as Error).message);
+          return false;
+        }
+      }
       const records = await Promise.allSettled(ids.map(id => api<RunDetailRecord>(`/runs/${encodeURIComponent(id)}`, { signal })));
       if (signal.aborted) return;
       setPinnedRuns(records.flatMap(result => result.status === "fulfilled" &&
@@ -194,7 +228,7 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
     }, event => event.kind === "run" ? ids.includes(event.id) && event.listChanged :
       event.deleted && event.projects.some(item => inProject(item, entity, projectKey)));
     return () => { live.close(); controller.abort(); };
-  }, [pinnedSelection, entity, projectKey]);
+  }, [pinnedSelection, entity, projectKey, projectResource]);
 
   async function removeRun(run: Run) {
     if (deletingRun) return;
@@ -389,18 +423,20 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
   const runById = new Map([...pinnedRuns, ...runs].map(run => [run.id, run]));
   const normalizedRunSearch = runSearch.trim();
   const foldedRunSearch = normalizedRunSearch.toLowerCase();
-  const pinnedRows = pinnedIds.flatMap(id => {
+  const pinnedRows = priority.flatMap(id => {
     const run = runById.get(id);
     return run && (run.name.toLowerCase().includes(foldedRunSearch) ||
       id.includes(normalizedRunSearch)) ? [run] : [];
   });
-  const sidebarRuns = [...pinnedRows, ...runs.filter(run => !pinnedIds.includes(run.id))];
+  const sidebarRuns = [...pinnedRows, ...runs.filter(run => !priority.includes(run.id))];
   const canDeleteRun = permissions.can_delete && !embedded;
   const runList = (
     <>
       <div className="run-toolbar">
         <header>
-          <div className="run-heading"><h2>运行</h2><span className="run-counter" aria-live="polite">已选 {selectedIds.length}</span></div>
+          <div className="run-heading"><h2>运行</h2><span className="run-counter" aria-live="polite">
+            {!engineBase && normalizedRunSearch && "匹配 " + (matches?.length ?? "…") + " 条 · "}
+            {engineBase ? "已选 " : "绘图 "}{selectedIds.length} 条</span></div>
           <button type="button" className="drawer-close icon-button" title="关闭" aria-label="关闭" onClick={() => drawer.current?.close()}><VisualIcon name="close" /></button>
         </header>
         <label className="search-control">
@@ -408,9 +444,26 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
           <input type="search" aria-label="搜索运行" placeholder="搜索运行" value={runSearch} onChange={event => {
             setRuns([]);
             setCursor(null);
+            setMatches(undefined);
             setRunSearch(event.target.value);
           }} />
         </label>
+        {!engineBase && (normalizedRunSearch || restoreSelection || explicitSelection) &&
+          <div className="plot-range">
+            {normalizedRunSearch && <button type="button" disabled={!matches?.length} onClick={() => {
+              if (!matches?.length) return;
+              setRestoreSelection(restoreSelection || workspaceUrl);
+              navigate(workspaceRunsHref(url, matches));
+            }}>仅显示匹配项</button>}
+            {restoreSelection ? <button type="button" onClick={() => {
+              navigate(restoreSelection);
+              setRestoreSelection("");
+            }}>恢复原范围</button> : explicitSelection && <button type="button" onClick={() => {
+              const next = new URL(workspaceUrl, location.origin);
+              for (const key of ["selection", "run", "hiddenRun"]) next.searchParams.delete(key);
+              navigate(localHref(next));
+            }}>显示全部</button>}
+          </div>}
       </div>
       <div className="run-scroll" role="region" aria-label="运行条目" tabIndex={0}>
         <div className="run-list">
@@ -420,10 +473,10 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
             const href = runHref(run.id, workspaceUrl);
             return <div className="run-row" key={run.id}>
               <button className="icon-button run-visibility" type="button" aria-pressed={visible}
-                aria-label={`比较 ${run.name}`} title="切换曲线显隐" onClick={() => toggle(run.id)}>
+                aria-label={`切换曲线显隐 ${run.name}`} title="切换曲线显隐" onClick={() => toggle(run.id)}>
                 <VisualIcon name={visible ? "eye" : "eyeOff"} />
               </button>
-              <WorkspaceLink className="run-link" href={href} origin={localHref(url)} title={run.name} data-run-link={run.id}
+              <WorkspaceLink className="run-link" href={href} origin={localHref(url)} title={run.name + " · " + run.id} data-run-link={run.id}
                 onClick={event => {
                   openedRun.current = { id: run.id, drawerWasOpen: !!drawer.current?.open,
                     metricsTop: metricsScroll.current?.scrollTop ?? 0,
@@ -431,7 +484,8 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
                   drawer.current?.close();
                 }}>
                 <span className="run-dot" aria-hidden="true" style={{ color: runColor(run.id) }} />
-                <span className="run-label">{run.name}</span>
+                <span className="run-label">{!engineBase && run.name.length > 22 ?
+                  <><span>{run.name.slice(0, 10)}…</span><span><bdi>{run.name.slice(-18)}</bdi></span></> : run.name}</span>
               </WorkspaceLink>
               <div className="run-row-actions">
                 {canDeleteRun && <RunMenu label={`运行操作：${run.name}`}>
@@ -491,8 +545,8 @@ function Workspace({ scope, url, workspaceControl, inactive }: { scope: ProjectK
                 setSearchOverrides(new Map());
               }} />
             </label>
-            <button type="button" className="icon-button" aria-label="图表设置" title="图表设置"
-              onClick={() => setModal({ kind: "defaults" })}><VisualIcon name="settings" /></button>
+            <button type="button" className="icon-button" aria-label="工作台图表设置" title="工作台图表设置"
+              onClick={() => setModal({ kind: "defaults" })}><VisualIcon name={engineBase ? "settings" : "adjustments"} /></button>
             <RunMenu label="工作台操作">
               {editProject}
               {reportActions}
@@ -682,7 +736,7 @@ function WorkspaceRoutes() {
         <ProjectNavigation url={url} view={view} name={scope.project} />
         {view === "overview" && !runId && <ProjectOverview scope={scope} />}
         {view === "workspace" && <Workspace scope={scope} url={url} workspaceControl={workspaceControl} inactive={!!runId} />}
-        {view === "comparison" && <RunComparison scope={scope} url={url} />}
+        {view === "comparison" && (engineBase ? <RunComparison scope={scope} url={url} /> : <RunBrowser scope={scope} url={url} />)}
       </div>
     </div>}
     {runId && <RunDetail key={`${scope?.entity}/${scope?.project}/${runId}`} id={runId} tab={tab} origin={origin} projectScope={scope}

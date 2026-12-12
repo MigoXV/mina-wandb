@@ -36,3 +36,39 @@
 @media (max-width: 340px) {
   .project-navigation > a > svg { display: none; }
 }
+
+.project-navigation > a { position: relative; }
+.project-navigation > a[aria-current="page"]::before {
+  position: absolute; left: -8px; width: 3px; height: 20px; background: var(--accent-strong); content: ""; border-radius: 0 2px 2px 0;
+}
+@media (min-width: 741px) {
+  .project-navigation > a:is(:hover,:focus-visible)::after {
+    position: absolute; left: calc(100% + 12px); padding: 6px 10px; content: attr(data-label); pointer-events: none;
+    background: var(--text-primary); color: var(--bg-primary); border-radius: 5px; font-size: 12px; z-index: 10;
+  }
+}
+@media (max-width: 740px) {
+  .project-navigation .project-navigation-name { display: none; }
+  .project-navigation > a[aria-current="page"]::before { display: none; }
+}
+.plot-range { display: flex; flex-wrap: wrap; gap: 6px; }
+.plot-range button { min-height: 28px; padding: 2px 8px; font-size: 12px; }
+.run-label:has(> span) { display: flex; }
+.run-label > span:first-child { max-width: 38%; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.run-label > span:last-child { flex: 1; display: flex; justify-content: end; overflow: hidden; }
+.overview-stats { display: grid; grid-template-columns: repeat(5,1fr); margin: 26px 0; padding: 26px 0; border-block: 1px solid var(--border); }
+.overview-stats dt, .activity-list small, .activity-list time { color: var(--text-secondary); }
+.overview-stats dd { margin: 8px 0 0; font-weight: 600; font-size: 26px; }
+.overview-best, .activity-list a { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 14px 0; }
+.overview-best { margin-bottom: 24px; }
+.overview-activity a, .overview-best a, .activity-list a { color: var(--accent-strong); text-decoration: none; }
+.overview-activity a:hover, .overview-best a:hover { text-decoration: underline; }
+.overview-activity h3 { margin-right: auto; }
+.activity-list a { color: var(--text-primary); border-bottom: 1px solid var(--border); font-size: 13px; }
+.activity-list a span:first-child { margin-right: auto; overflow-wrap: anywhere; }
+@media (max-width: 740px) {
+  .overview-stats { grid-template-columns: repeat(3,1fr); gap: 18px 8px; }
+  .overview-stats dt { font-size: 12px; }
+  .activity-list a span:first-child { flex-basis: 100%; }
+}
+.run-label bdi { flex: none; }

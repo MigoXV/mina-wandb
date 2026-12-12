@@ -1,11 +1,14 @@
 import json
 import logging
+import os
 import re
 from urllib.parse import quote
 
 from pydantic import ValidationError
 
 from mina_wandb.schemas.runs import Registration
+from mina_wandb.schemas.experiments import Annotation
+from mina_wandb.workspace.annotations import update_annotations
 from mina_wandb.wandb.grants import upload_url
 from mina_wandb.services.errors import AccessDenied, Conflict, InvalidInput, NotFound, PayloadTooLarge, UnsupportedOperation
 from mina_wandb.workspace.media import media_type, settings_from_config, valid_media
@@ -28,14 +31,21 @@ def stream_part(files, name):
     return offset, rows
 
 
-def identity(run):
+def identity(store, run):
+    with store.connection() as db:
+        metadata = db.exec_driver_sql(
+            "SELECT tags, run_group, job_type, notes FROM run_annotations WHERE run_id=?", (run["id"],)
+        ).mappings().first()
     return {
         "id": run["id"], "name": run["id"], "displayName": run["name"],
         "project": {"id": run["project"], "name": run["project"],
                     "entity": {"id": run["entity"], "name": run["entity"]}},
         "entity": {"name": run["entity"]}, "state": run["state"],
         "sweepName": None, "config": json.dumps(run["config"]), "summaryMetrics": json.dumps(run["summary"]),
-        "uploadHeaders": [], "gitConfig": None, "tags": [],
+        "uploadHeaders": [], "gitConfig": None, "tags": json.loads(metadata["tags"]) if metadata else [],
+        "groupName": metadata["run_group"] if metadata else None,
+        "jobType": metadata["job_type"] if metadata else None,
+        "notes": metadata["notes"] if metadata else None,
     }
 
 
@@ -46,7 +56,7 @@ PUBLIC_CONFIG = {
 }
 
 
-def public_config(raw):
+def public_config(raw, keys=PUBLIC_CONFIG):
     if not raw:
         return {}
     if isinstance(raw, str):
@@ -57,13 +67,35 @@ def public_config(raw):
     if not isinstance(raw, dict):
         return {}
     result = {}
-    for name in PUBLIC_CONFIG & raw.keys():
+    for name in keys & raw.keys():
         value = raw[name]
         if isinstance(value, dict):
             value = value.get("value")
-        if finite(value) or (isinstance(value, str) and len(value) <= 100):
+        if finite(value) or (isinstance(value, str) and len(value) <= 100
+                             and not re.search(r"[/\\]|://|(?i:bearer |password=|token=)", value)):
             result[name] = value
     return result
+
+
+def sdk_annotations(store, run_id, variables):
+    # Only explicitly allowed scalar keys reach the analysis API. Keep these
+    # out of the SDK response and the public snapshot's config.
+    keys = {k.strip() for k in os.getenv("MINA_WANDB_EXTRA_CONFIG", "").split(",")}
+    keys = {k for k in keys - PUBLIC_CONFIG if re.fullmatch(r"[\w.-]{1,100}", k)
+            and not re.search("secret|token|key|pass|path|credential|url|auth|dir", k, re.I)}
+    extra = public_config(variables.get("config"), keys)
+    fields = {}
+    for key, names in (("tags", ("tags",)), ("notes", ("notes", "description")),
+                       ("job_type", ("jobType", "job_type")), ("run_group", ("groupName", "group"))):
+        value = next((variables[k] for k in names if variables.get(k)), None)
+        if value is None:
+            continue
+        try:
+            fields.update(Annotation.model_validate({key: value}).model_dump(exclude_none=True))
+        except ValidationError:
+            continue  # Optional metadata must not interrupt training.
+    if fields or extra:
+        update_annotations(store, [run_id], fields, extra=extra)
 
 
 def bound_run(store, auth, token, entity, project, key, *, allow_missing=False):
@@ -112,8 +144,9 @@ def graphql(store, auth, token, base, body):
         else:
             run = bound_run(store, auth, token, registration.entity, registration.project, registration.id)
         store.activate(run_id, display, public_config(variables.get("config")))
+        sdk_annotations(store, run_id, variables)
         store.set_visual_settings(run_id, settings_from_config(variables.get("config")))
-        return {"upsertBucket": {"bucket": identity(store.run(run_id)), "inserted": run["state"] == "registered"}}
+        return {"upsertBucket": {"bucket": identity(store, store.run(run_id)), "inserted": run["state"] == "registered"}}
     if operation in {"RunResumeStatus", "RunResumeStatusWithRunQueues"}:
         run_id = variables.get("name") or variables.get("run")
         entity = variables.get("entity") or "mina"
@@ -123,7 +156,7 @@ def graphql(store, auth, token, base, body):
         count = store.count(run_id)
         events, logs = store.stream_counts(run_id)
         bucket = ({
-            **identity(run), "historyLineCount": count, "eventsLineCount": events,
+            **identity(store, run), "historyLineCount": count, "eventsLineCount": events,
             "logLineCount": logs, "historyTail": "[]", "eventsTail": "[]",
         } if count or events or logs else None)
         return {"model": {"bucket": bucket}}
